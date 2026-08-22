@@ -78,6 +78,8 @@ Response: ochBlockSize bytes
 
 ## Transport Layer
 
+AlphaTune supports both direct USB/Serial channels and network TCP channels for communication.
+
 ### Serial Port Configuration
 
 **Settings**:
@@ -101,7 +103,31 @@ LibreTune tries common rates in order:
 4. 19200
 5. 9600 (Speeduino default)
 
-### Timeout Handling
+### TCP / Network Transport
+
+AlphaTune's `TcpChannel` streams binary TunerStudio protocol frames over a standard TCP socket (`TcpStream`).
+
+```
+  Laptop (AlphaTune)
+          │
+      TCP Socket (e.g. 192.168.4.1:29001 or 127.0.0.1:29001)
+          │
+  ┌───────┴──────────────────────────────┐
+  │                                      │
+  ▼                                      ▼
+PC Simulator (TCP loopback)      AlphaDash Gateway (ESP32-S3 SoftAP)
+                                         │
+                                   ISO-TP (15765-2)
+                                 (0x710 TX / 0x720 RX)
+                                         │
+                                         ▼
+                                   rusEFI ECU (CAN Bus)
+```
+
+1. **Local Simulator**: connects directly to loopback simulator (`127.0.0.1:29001`).
+2. **AlphaDash CAN↔WiFi Tuning Bridge**: connects to AlphaDash's SoftAP (`192.168.4.1:29001`). AlphaDash translates the TCP byte stream to/from ISO 15765-2 CAN frames (`0x710` host→ECU / `0x720` ECU→host), providing transparent wireless ECU tuning.
+
+### Timeout & Flow Handling
 
 **Read Timeout** (inter-character):
 ```rust

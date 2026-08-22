@@ -120,7 +120,7 @@ export function ConnectionDialog({
                     onChange={() => onConnectionTypeChange?.('Tcp')}
                     disabled={connected}
                   />
-                  <span>TCP / WiFi (Sim)</span>
+                  <span>TCP / WiFi</span>
                 </label>
             </div>
           </div>
@@ -175,6 +175,33 @@ export function ConnectionDialog({
           ) : (
             <>
               <div className="dialog-form-group">
+                <label>Preset</label>
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    style={{ fontSize: '0.8rem', padding: '4px 10px', background: 'rgba(0,229,255,0.15)', border: '1px solid rgba(0,229,255,0.4)', color: '#00e5ff', borderRadius: '4px', cursor: connected ? 'default' : 'pointer' }}
+                    onClick={() => {
+                      onTcpHostChange?.('192.168.4.1');
+                      onTcpPortChange?.(29001);
+                    }}
+                    disabled={connected}
+                  >
+                    AlphaDash WiFi Bridge (192.168.4.1)
+                  </button>
+                  <button
+                    type="button"
+                    style={{ fontSize: '0.8rem', padding: '4px 10px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.2)', color: '#fff', borderRadius: '4px', cursor: connected ? 'default' : 'pointer' }}
+                    onClick={() => {
+                      onTcpHostChange?.('127.0.0.1');
+                      onTcpPortChange?.(29001);
+                    }}
+                    disabled={connected}
+                  >
+                    Local Simulator (127.0.0.1)
+                  </button>
+                </div>
+              </div>
+              <div className="dialog-form-group">
                 <label>Host Address</label>
                 <input
                   type="text"
@@ -183,7 +210,7 @@ export function ConnectionDialog({
                   value={tcpHost}
                   onChange={(e) => onTcpHostChange?.(e.target.value)}
                   disabled={connected}
-                  placeholder="localhost"
+                  placeholder="192.168.4.1"
                 />
               </div>
               <div className="dialog-form-group">
@@ -197,6 +224,9 @@ export function ConnectionDialog({
                   disabled={connected}
                   placeholder="29001"
                 />
+                <p className="field-help" style={{ marginTop: '6px' }}>
+                  For AlphaDash: join the <code>AlphaDash-XXXX</code> WiFi network and connect to <code>192.168.4.1:29001</code>.
+                </p>
               </div>
             </>
           )}
