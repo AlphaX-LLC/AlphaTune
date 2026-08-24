@@ -39,3 +39,8 @@ dist/
 /releases/macos/
 /releases/windows/
 /releases/BUILD_INFO.txt
+
+# Python
+__pycache__/
+*.pyc
+*.pyo

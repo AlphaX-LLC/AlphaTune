@@ -38,7 +38,7 @@ export function useEcuEventListeners(deps: UseEcuEventListenersDeps) {
 
   // Update window title with project name
   useEffect(() => {
-    const base = "LibreTune";
+    const base = "AlphaTune";
     if (currentProject) {
       const title = `${currentProject.name} — ${base}`;
       document.title = title;

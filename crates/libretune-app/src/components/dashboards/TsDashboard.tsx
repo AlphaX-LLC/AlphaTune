@@ -282,7 +282,7 @@ export default function TsDashboard({ initialDashPath, isConnected = false }: Ts
           return;
         }
 
-        const libreTuneDash = dashes.find(d => d.category === 'LibreTune');
+        const libreTuneDash = dashes.find(d => d.category === 'LibreTune' || d.category === 'AlphaTune');
         setSelectedPath(libreTuneDash?.path || dashes[0].path);
       }
     };

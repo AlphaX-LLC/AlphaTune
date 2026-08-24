@@ -44,13 +44,13 @@ export default function QuickStartGuide({ isOpen, onClose }: QuickStartGuideProp
   const steps: QuickStartStep[] = [
     {
       id: 'welcome',
-      title: 'Welcome to LibreTune',
+      title: 'Welcome to AlphaTune',
       description: 'Quick-Start Guide',
       icon: Rocket,
       instructions: [
         'This guide will walk you through the essential steps to get started.',
         'You\'ll learn how to create a project, load a tune, and connect to your ECU.',
-        'Each step includes tips and explanations to help you understand LibreTune.',
+        'Each step includes tips and explanations to help you understand AlphaTune.',
       ],
     },
     {
@@ -86,7 +86,7 @@ export default function QuickStartGuide({ isOpen, onClose }: QuickStartGuideProp
         '   • File → New Tune (creates default values)',
         'Option B: Import an existing tune',
         '   • File → Open Tune and select .xml or .msq file',
-        '   • LibreTune automatically detects and parses the format',
+        '   • AlphaTune automatically detects and parses the format',
         'Option C: Load directly from ECU',
         '   • Connect to ECU first (see Step 3)',
         '   • Click "Tools → Load from ECU"',
@@ -107,7 +107,7 @@ export default function QuickStartGuide({ isOpen, onClose }: QuickStartGuideProp
         '3. Select the serial port (usually /dev/ttyACM0 or COM3+)',
         '4. Confirm the baud rate (9600-115200, varies by ECU)',
         '5. Click "Connect" to establish communication',
-        '6. LibreTune will automatically sync with your ECU',
+        '6. AlphaTune will automatically sync with your ECU',
       ],
       tips: [
         'Status bar shows connection state (Connected/Disconnected)',
@@ -269,6 +269,9 @@ export default function QuickStartGuide({ isOpen, onClose }: QuickStartGuideProp
       <div className="quick-start-icon"><StepIcon size={28} aria-hidden /></div>
       <div className="quick-start-title-block">
         <span className="qs-title-main">{step.title}</span>
+        {step.id === 'welcome' && (
+          <span className="qs-powered-by">powered by libretune</span>
+        )}
         <span className="qs-title-sub">{step.description}</span>
       </div>
     </div>

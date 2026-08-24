@@ -20,12 +20,13 @@ export function AboutDialog({ isOpen, onClose }: DialogProps) {
     <Dialog
       open={isOpen}
       onClose={onClose}
-      title="About LibreTune"
+      title="About AlphaTune"
       size="sm"
     >
       <Dialog.Body className="dialog-about">
         <div className="dialog-about-logo"><Wrench size={48} /></div>
-        <h3>LibreTune</h3>
+        <h3>AlphaTune</h3>
+        <span className="dialog-about-powered">powered by libretune</span>
         <p className="dialog-version">
           Version {buildInfo?.version ?? 'unknown'}
         </p>

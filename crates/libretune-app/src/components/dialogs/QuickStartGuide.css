@@ -23,6 +23,15 @@
   color: var(--text-primary);
 }
 
+.qs-powered-by {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1;
+  opacity: 0.75;
+  text-transform: lowercase;
+  letter-spacing: 0.5px;
+}
+
 .qs-title-sub {
   font-size: var(--font-size-xs);
   color: var(--text-secondary);

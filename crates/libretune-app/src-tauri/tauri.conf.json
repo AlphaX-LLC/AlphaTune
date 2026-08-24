@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "LibreTune - Free and Open Source Tuning Suite",
+        "title": "AlphaTune - Free and Open Source Tuning Suite",
         "width": 1280,
         "height": 800,
         "minWidth": 1024,

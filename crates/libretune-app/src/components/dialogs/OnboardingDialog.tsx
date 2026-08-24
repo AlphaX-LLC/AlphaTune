@@ -43,11 +43,11 @@ export default function OnboardingDialog({ isOpen, onClose, onComplete }: Onboar
   const steps: OnboardingStep[] = [
     {
       id: 'welcome',
-      title: 'Welcome to LibreTune',
+      title: 'Welcome to AlphaTune',
       description: 'Professional ECU Tuning Software',
       icon: Car,
       details: [
-        'LibreTune is an open-source ECU tuning platform supporting Speeduino, rusEFI, FOME, epicEFI, and MegaSquirt.',
+        'AlphaTune is an open-source ECU tuning platform supporting Speeduino, rusEFI, FOME, epicEFI, and MegaSquirt.',
         'Built with modern technology: Rust backend + React frontend + Tauri desktop framework.',
         'Fully keyboard navigable with accessibility features for all users.',
       ],
@@ -121,7 +121,7 @@ export default function OnboardingDialog({ isOpen, onClose, onComplete }: Onboar
     {
       id: 'resources',
       title: 'Helpful Resources',
-      description: 'Learn more about LibreTune',
+      description: 'Learn more about AlphaTune',
       icon: BookOpen,
       details: [
         'User Manual: Click "Help → Manual" for comprehensive guides',
@@ -172,6 +172,9 @@ export default function OnboardingDialog({ isOpen, onClose, onComplete }: Onboar
       <div className="onboarding-icon"><StepIcon size={32} aria-hidden /></div>
       <div className="onboarding-title-text">
         <span className="onboarding-title-main">{step.title}</span>
+        {step.id === 'welcome' && (
+          <span className="onboarding-powered-by">powered by libretune</span>
+        )}
         <span className="onboarding-title-sub">{step.description}</span>
       </div>
     </div>

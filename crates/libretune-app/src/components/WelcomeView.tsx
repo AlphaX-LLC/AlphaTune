@@ -39,7 +39,8 @@ export default function WelcomeView({
   return (
     <div className="welcome-view">
       <div className="welcome-header">
-        <h1 className="welcome-title">LibreTune</h1>
+        <h1 className="welcome-title">AlphaTune</h1>
+        <span className="welcome-powered-by">powered by libretune</span>
         <p className="welcome-subtitle">Open-source ECU tuning software</p>
       </div>
 

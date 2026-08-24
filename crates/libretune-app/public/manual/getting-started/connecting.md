@@ -76,7 +76,27 @@ You can enable the **Auto-sync & reconnect after controller commands** option in
 | MegaSquirt MS2 | 115200 |
 | MegaSquirt MS3 | 115200 |
 
-## Connecting
+## Connecting via AlphaDash CAN↔WiFi Bridge
+
+AlphaDash (ESP32-S3 digital dash) features an exclusive **PC Connection Mode** that serves as a transparent CAN↔WiFi gateway, allowing wireless tuning of a rusEFI ECU over standard ISO-TP CAN (`0x710`/`0x720`):
+
+1. **Activate Bridge Mode on AlphaDash**:
+   - On the AlphaDash unit, swipe right to the **Settings** screen.
+   - Tap **PC TUNING BRIDGE** and confirm the prompt.
+   - AlphaDash suspends live gauge rendering and launches a WiFi SoftAP (`AlphaDash-XXXX`, password: `alphadash`) and a TCP server on port `29001`.
+2. **Join the WiFi Network**:
+   - On your laptop, connect to the `AlphaDash-XXXX` WiFi access point.
+3. **Connect in AlphaTune**:
+   - Open the **Connect** dialog (`Ctrl+Shift+C`).
+   - Select the **TCP / WiFi** connection mode.
+   - Click the **AlphaDash WiFi Bridge (192.168.4.1)** preset (or set Host: `192.168.4.1`, Port: `29001`).
+   - Click **Connect**.
+4. **Tune & Persist**:
+   - AlphaTune interacts with the ECU with full protocol parity (table editing, live data, burns).
+5. **Exit Bridge Mode**:
+   - When finished, tap **EXIT PC BRIDGE** on AlphaDash to return to normal dashboard gauges.
+
+## Connecting via USB Serial
 
 1. Select the correct port
 2. Verify baud rate matches your ECU

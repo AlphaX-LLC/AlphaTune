@@ -22,6 +22,15 @@
   color: var(--text-primary);
 }
 
+.onboarding-powered-by {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1;
+  opacity: 0.75;
+  text-transform: lowercase;
+  letter-spacing: 0.5px;
+}
+
 .onboarding-title-sub {
   font-size: var(--font-size-xs);
   color: var(--text-secondary);

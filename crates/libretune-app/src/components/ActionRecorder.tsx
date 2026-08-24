@@ -84,7 +84,7 @@ export const ActionRecorder: React.FC<ActionRecorderProps> = ({ isOpen, onClose 
       // Use Tauri save dialog
       const filePath = await invoke('save_file_dialog', {
         defaultName: `${set.name}.ltaction`,
-        filters: [{ name: 'LibreTune Action', extensions: ['ltaction'] }],
+        filters: [{ name: 'AlphaTune Action', extensions: ['ltaction'] }],
       }).catch(() => null);
       
       if (filePath) {
@@ -99,7 +99,7 @@ export const ActionRecorder: React.FC<ActionRecorderProps> = ({ isOpen, onClose 
   const handleImportActionSet = useCallback(async () => {
     try {
       const filePath = await invoke('open_file_dialog', {
-        filters: [{ name: 'LibreTune Action', extensions: ['ltaction'] }],
+        filters: [{ name: 'AlphaTune Action', extensions: ['ltaction'] }],
       }).catch(() => null);
       
       if (filePath) {

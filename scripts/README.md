@@ -4,29 +4,49 @@ This directory contains utility scripts for developing LibreTune. All scripts ar
 
 ## Quick Start
 
-## Quick Start
+1. **Launch the Dev & Build GUI** (Recommended):
+   ```bash
+   ./alphatune_gui.py
+   # or: ./build_gui.py
+   ```
 
-1. **First-time setup** (install all dependencies):
+2. **First-time setup** (install all dependencies):
    ```bash
    ./setup-dev.sh
    ```
 
-2. **Launch the development server**:
+3. **Launch the development server**:
    ```bash
    ./tauri-dev.sh
    ```
 
-3. **Run tests**:
+4. **Run tests**:
    ```bash
    ./dev-test.sh
    ```
 
-4. **Clean build artifacts** (optional):
+5. **Clean build artifacts** (optional):
    ```bash
    ./dev-clean.sh --all
    ```
 
 ## Script Details
+
+### `alphatune_gui.py` / `build_gui.py` - Dev, Build & Release GUI
+
+Interactive Python/Tkinter GUI inspired by rusEFI and uaDASH build tools. Provides 1-click workflows for:
+- 🚀 **Dev & Runner**: Launch Tauri desktop live server (with WebKit environment sanitization), Demo ECU mode, or Vite frontend only (port 1420).
+- 📦 **Build & Release**: Package Linux AppImage, Debian `.deb`, RPM `.rpm`, or raw release binary with custom destination folders.
+- 🧪 **Test & CI**: Run full local pre-push checks (`pre-push.sh`), individual Rust cargo tests, Vitest frontend tests, TypeScript typechecks, Clippy linter checks/auto-fixes, and cargo formatting.
+- 🛠️ **Maintenance**: 1-click dev setup, npm install, sanitized environment inspection, and build artifact cleanup.
+- 📚 **Documentation**: Build user manual (`mdBook`), Rust API docs, TypeScript typedoc, and serve docs locally.
+
+**Usage:**
+```bash
+./alphatune_gui.py
+# or
+python3 alphatune_gui.py
+```
 
 ### `tauri-dev.sh` - Main Development Launcher
 

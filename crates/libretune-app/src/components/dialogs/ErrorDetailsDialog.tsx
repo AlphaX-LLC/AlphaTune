@@ -21,7 +21,7 @@ export default function ErrorDetailsDialog({
   const [copied, setCopied] = useState(false);
 
   const handleCopy = useCallback(async () => {
-    const fullError = `LibreTune Error Report
+    const fullError = `AlphaTune Error Report
 ========================
 Title: ${title}
 Message: ${message}

@@ -436,7 +436,7 @@ function AppContent() {
   // (all extracted to a dedicated hook below).
 
   async function initializeApp() {
-    showLoading("Initializing LibreTune...");
+    showLoading("Initializing AlphaTune...");
     try {
       // Initialize INI repository
       await invoke("init_ini_repository");

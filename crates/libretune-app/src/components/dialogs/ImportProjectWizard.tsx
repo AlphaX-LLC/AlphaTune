@@ -213,7 +213,7 @@ export default function ImportProjectWizard({
 
               <div className="import-note">
                 <p>
-                  The project will be imported to your LibreTune projects folder and opened
+                  The project will be imported to your AlphaTune projects folder and opened
                   automatically.
                 </p>
               </div>

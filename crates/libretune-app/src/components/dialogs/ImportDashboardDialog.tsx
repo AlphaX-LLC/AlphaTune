@@ -372,7 +372,7 @@ export const ImportDashboardDialog: React.FC<ImportDashboardDialogProps> = ({
           {/* Empty state */}
           {files.length === 0 && (
             <div className="empty-state">
-              <p>Select dashboard files to import them into LibreTune.</p>
+              <p>Select dashboard files to import them into AlphaTune.</p>
               <p className="hint">They will be copied to your dashboards folder and available for selection.</p>
             </div>
           )}

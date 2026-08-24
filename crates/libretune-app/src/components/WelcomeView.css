@@ -18,7 +18,17 @@
   font-size: 36px;
   font-weight: 700;
   color: var(--text-primary);
+  margin: 0 0 2px;
+}
+
+.welcome-powered-by {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+  text-transform: lowercase;
+  letter-spacing: 0.5px;
   margin: 0 0 8px;
+  opacity: 0.75;
 }
 
 .welcome-subtitle {

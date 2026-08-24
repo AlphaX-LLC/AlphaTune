@@ -838,7 +838,7 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
               Auto-reconnect after firmware updates
             </label>
             <span className="dialog-form-note">
-              After OpenBLT updates, LibreTune waits for the ECU to reboot and retries the last known port automatically.
+              After OpenBLT updates, AlphaTune waits for the ECU to reboot and retries the last known port automatically.
             </span>
           </div>
 
@@ -874,7 +874,7 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
                 </label>
                 <span className="dialog-form-note">
                   Remembers the last successful COM port for this project. When enabled,
-                  LibreTune checks every few seconds whether that port is present and
+                  AlphaTune checks every few seconds whether that port is present and
                   attempts to connect automatically (on startup, project open, or when you
                   plug in the ECU).
                 </span>

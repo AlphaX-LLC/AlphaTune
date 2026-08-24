@@ -293,7 +293,10 @@ export default function UserManualViewer({ section = 'introduction', onClose }: 
     <div className="manual-title-row">
       <div className="manual-title-left">
         <Book size={18} />
-        <span>LibreTune User Manual</span>
+        <div className="manual-title-branding">
+          <span>AlphaTune User Manual</span>
+          <span className="manual-powered-by">powered by libretune</span>
+        </div>
       </div>
       <button className="manual-icon-btn" onClick={handleOpenOnline} title="Open Online">
         <ExternalLink size={16} />

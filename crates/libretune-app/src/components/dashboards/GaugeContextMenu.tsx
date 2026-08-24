@@ -167,14 +167,14 @@ export default function GaugeContextMenu({
         Reload Default Gauges
       </div>
 
-      {/* TS/LibreTune Gauges Submenu (Designer Mode Only) */}
+      {/* TS/AlphaTune Gauges Submenu (Designer Mode Only) */}
       {designerMode && (
         <>
           <div
             className="menu-item has-submenu"
             onMouseEnter={() => setExpandedSubmenu('gauges')}
           >
-            TS/LibreTune Gauges
+            TS/AlphaTune Gauges
             <span className="submenu-arrow">▶</span>
             
             {expandedSubmenu === 'gauges' && (

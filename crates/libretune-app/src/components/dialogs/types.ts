@@ -140,7 +140,7 @@ export function buildStdPlaceholderDefinition(name: string): DialogDefinition | 
       components: [
         {
           type: 'Label',
-          text: `Panel "${name}" is a standard TunerStudio shortcut. LibreTune doesn't ship this panel yet; please open the related dialog from the menu instead.`,
+          text: `Panel "${name}" is a standard TunerStudio shortcut. AlphaTune doesn't ship this panel yet; please open the related dialog from the menu instead.`,
         },
       ],
     };
