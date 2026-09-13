@@ -20,10 +20,81 @@ pub mod delay_measure;
 pub mod health;
 pub mod predictor;
 pub mod preflight;
+pub mod replay;
 
+use crate::ini::{EcuDefinition, TableRole};
 use evalexpr::{eval_with_context, ContextWithMutableVariables, HashMapContext, Value};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+/// Why `table_name` must not be fuel-tuned, or `None` if it may be.
+///
+/// AutoTune's correction is `value * (measured AFR / target AFR)`. That is only
+/// meaningful for a table whose values are fuel quantity. Applied to an
+/// ignition table it multiplies *degrees of advance*, and a lean cell — the
+/// common case, the one that asks for more fuel — multiplies by more than one
+/// and so **adds timing**, at exactly the high-load cells where that breaks
+/// pistons.
+///
+/// Nothing checked this. Every table in the INI reached the table pickers, so
+/// choosing the spark table and pressing Apply wrote scaled timing values
+/// straight to it. Both entry points route through here, because a guard in one
+/// picker leaves the other still able to do it — and the UI is not the place to
+/// enforce a rule this expensive to get wrong.
+///
+/// Tables the INI labels [`TableRole::Ve`] are the accepted set. When an INI
+/// declares none — no `[VeAnalyze]` section, so nothing is labelled — the rule
+/// relaxes to "anything not known to be dangerous", so the feature still works
+/// there rather than refusing every table.
+pub fn fuel_tune_refusal(def: &EcuDefinition, table_name: &str) -> Option<String> {
+    let Some(table) = def.get_table_by_name_or_map(table_name) else {
+        return Some(format!("{table_name} is not a table in this definition."));
+    };
+    let describe = |what: &str| {
+        Some(format!(
+            "{} is {what}. AutoTune scales a table by measured/target AFR, which \
+             is only meaningful for a fuel table — on this one it would corrupt \
+             the values.",
+            // Prefer the human title; fall back to the identifier when the INI
+            // gives the table no title of its own.
+            if table.title.is_empty() {
+                table_name
+            } else {
+                &table.title
+            },
+        ))
+    };
+    match table.role {
+        TableRole::Ve => None,
+        TableRole::Ignition => describe("an ignition table"),
+        TableRole::AfrTarget => describe("the AFR target table"),
+        TableRole::WarmupEnrichment => describe("a warm-up enrichment table"),
+        TableRole::Other => {
+            if def.tables.values().any(|t| t.role == TableRole::Ve) {
+                describe("not a fuel table")
+            } else {
+                // This INI labels nothing, so `Other` carries no information.
+                None
+            }
+        }
+    }
+}
+
+/// Tables this definition will allow a fuel tune on, by name.
+///
+/// The pickers use this so a table that [`fuel_tune_refusal`] would reject is
+/// never offered in the first place.
+pub fn fuel_tunable_tables(def: &EcuDefinition) -> Vec<String> {
+    let mut names: Vec<String> = def
+        .tables
+        .iter()
+        .filter(|(_, t)| t.y_bins.is_some())
+        .filter(|(name, _)| fuel_tune_refusal(def, name).is_none())
+        .map(|(name, _)| name.clone())
+        .collect();
+    names.sort();
+    names
+}
 
 /// A single cell recommendation in the VE table
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -121,7 +192,7 @@ pub enum HitWeighting {
     /// in noticeably. Squaring concentrates each cell's answer on the samples
     /// actually taken near it, at the cost of needing more of them.
     CellProximitySquared,
-    /// Nearest cell only, but a sample more than halfway toward its neighbour
+    /// Nearest cell only, and a sample that is not comfortably inside the cell
     /// is dropped rather than counted.
     ///
     /// A `weightThreshold` in spirit: refuse the ambiguous samples
@@ -130,6 +201,17 @@ pub enum HitWeighting {
     /// trimmed.
     CellCentreOnly,
 }
+
+/// How close to a cell's centre a sample must sit for [`HitWeighting::CellCentreOnly`]
+/// to accept it, as a fraction of the gap to the neighbouring bin.
+///
+/// Must be above 0.5. Samples are attributed to their *nearest* bin, so every
+/// sample that reaches [`HitWeighting::weight`] is already within half a bin
+/// and scores at least 0.5 - a 0.5 threshold therefore accepted everything and
+/// made this option a synonym for [`HitWeighting::Uniform`]. 0.75 keeps the
+/// middle half of each cell, which is what "only samples near a cell centre"
+/// was always meant to mean.
+pub const CENTRE_ONLY_MIN_WEIGHT: f64 = 0.75;
 
 impl HitWeighting {
     /// Weight for a sample at (`rpm`, `load`) landing in cell (`x`, `y`).
@@ -156,11 +238,16 @@ impl HitWeighting {
                 w * w
             }
             Self::CellCentreOnly => {
-                // Both axes must be within half a bin, or the sample belongs as
-                // much to a neighbour as to here and is not worth guessing over.
+                // Both axes must be *well* inside the cell, not merely nearest
+                // to it. Samples arrive already assigned to their nearest bin,
+                // which by definition puts them no more than halfway to a
+                // neighbour - so `axis_weight` is never below 0.5 here and a
+                // 0.5 threshold rejected nothing at all, making this option
+                // silently identical to `Uniform`. See
+                // `centre_only_is_not_merely_uniform`.
                 let wx = axis_weight(rpm, x, x_bins);
                 let wy = axis_weight(load, y, y_bins);
-                if wx >= 0.5 && wy >= 0.5 {
+                if wx >= CENTRE_ONLY_MIN_WEIGHT && wy >= CENTRE_ONLY_MIN_WEIGHT {
                     1.0
                 } else {
                     0.0
@@ -294,7 +381,29 @@ pub struct AutoTuneFilters {
     // Transient filtering
     pub max_tps_rate: f64, // Max TPS change rate (%/sec) before filtering
     pub exclude_accel_enrich: bool, // Exclude data when accel enrichment active
+    /// Require rpm and load to have held steady for this many ms before a
+    /// sample counts. `0` (default) disables the check.
+    ///
+    /// The throttle-based filters above miss every load change that arrives
+    /// without the pedal moving - a gear change, a hill, closing on traffic.
+    /// During those the gas reaching the sensor was burnt in a cell the engine
+    /// has already left, and no single delay figure says reliably which, because
+    /// the delay itself varies with the flow that is mid-change.
+    ///
+    /// Set it longer than the longest transport delay in use. Across two logged
+    /// drives, 800 ms lifted the held-out AFR improvement from 34.1% to 39.5%
+    /// and roughly halved the largest proposed change - at the cost of covering
+    /// 52 cells instead of 131, since a sample must now earn its place.
+    pub min_steady_ms: u64,
 }
+
+/// Widest rpm and load excursion still counted as steady, for
+/// [`AutoTuneFilters::min_steady_ms`].
+///
+/// Generous enough to ride out sensor noise and small throttle corrections,
+/// tight enough that the engine has not left the cell.
+pub const STEADY_RPM_TOLERANCE: f64 = 100.0;
+pub const STEADY_LOAD_TOLERANCE: f64 = 3.0;
 
 impl Default for AutoTuneFilters {
     fn default() -> Self {
@@ -312,6 +421,9 @@ impl Default for AutoTuneFilters {
             // accel transients are still caught by `exclude_accel_enrich`.
             max_tps_rate: 50.0,
             exclude_accel_enrich: true, // Exclude accel enrichment by default
+            // Off by default: it changes which samples an existing session
+            // accepts, and that is the tuner's call to make.
+            min_steady_ms: 0,
         }
     }
 }
@@ -327,13 +439,26 @@ pub struct AutoTuneReferenceTables {
     /// Used to compute the required VE correction (#1) and populate
     /// `target_afr` on recommendations (#16).
     pub target_afr_table: Vec<Vec<f64>>,
+    /// The VE table being tuned, indexed `[row][col]`.
+    ///
+    /// A cell's recommendation is anchored to its value here rather than to the
+    /// interpolated `veCurr` a sample carried, because the recommendation is
+    /// written back to the cell. Empty means "not supplied", and the sample's
+    /// own VE is used instead.
+    pub ve_table: Vec<Vec<f64>>,
 }
 
 /// VE Analyze runtime state
 #[derive(Debug)]
 pub struct AutoTuneState {
     pub is_running: bool,
-    pub locked_cells: Vec<(usize, usize)>,
+    /// A set, not a list: the UI resends the *whole* current selection on
+    /// every Lock click, so a `Vec` accumulated the same cell once per click
+    /// and `unlock_cells` - which removed a single match - left the backend
+    /// silently skipping a cell the frontend showed as unlocked. Set
+    /// semantics fix that, bound the growth, and make `is_cell_locked` (called
+    /// per accepted sample) constant-time instead of a linear scan.
+    pub locked_cells: HashSet<(usize, usize)>,
     pub recommendations: HashMap<(usize, usize), AutoTuneRecommendation>,
     // Lambda delay buffer - stores recent data points for delayed correlation
     data_buffer: std::collections::VecDeque<VEDataPoint>,
@@ -348,6 +473,15 @@ pub struct AutoTuneState {
     // Total number of samples that passed filters (denominator for
     // hit_percentage). See bug #16.
     total_samples: u64,
+    // How many rejections this session has seen, for throttling the diagnostic
+    // above. Per session rather than per process: a process-global counter let
+    // the second session of an app run start past the throttle and log nothing
+    // at all, and made the throttle's behaviour depend on what every other
+    // AutoTune in the process had already done — under `cargo test` that is
+    // whichever tests happen to run alongside, which is how
+    // `filter_rejected_sample_is_logged_not_silent` came to fail on Linux and
+    // pass on Windows.
+    rejects_logged: u64,
     // Per-reason counts of samples rejected by the filters. Surface these in
     // the UI (issue #132): a session that accepts nothing looks exactly like
     // a broken one, and the counts say which filter is eating the data
@@ -360,13 +494,14 @@ impl Default for AutoTuneState {
     fn default() -> Self {
         Self {
             is_running: false,
-            locked_cells: Vec::new(),
+            locked_cells: HashSet::new(),
             recommendations: HashMap::new(),
             data_buffer: std::collections::VecDeque::new(),
             buffer_max_age_ms: 500, // Keep 500ms of data for lambda delay correlation
             reference_tables: AutoTuneReferenceTables::default(),
             strict_lambda_match: true, // Safe default: drop unmatched samples
             total_samples: 0,
+            rejects_logged: 0,
             rejected_by_reason: HashMap::new(),
         }
     }
@@ -533,9 +668,7 @@ impl AutoTuneState {
 
     pub fn unlock_cells(&mut self, cells: Vec<(usize, usize)>) {
         for cell in cells {
-            if let Some(pos) = self.locked_cells.iter().position(|c| c == &cell) {
-                self.locked_cells.remove(pos);
-            }
+            self.locked_cells.remove(&cell);
         }
     }
 
@@ -576,7 +709,7 @@ impl AutoTuneState {
     /// can bracket the target time. Never shrinks below the original 500 ms.
     /// When nothing is configured (auto/RPM curve), stays at 500 ms exactly so
     /// behaviour is unchanged.
-    fn required_buffer_ms(&self, settings: &AutoTuneSettings) -> u64 {
+    fn required_buffer_ms(&self, settings: &AutoTuneSettings, filters: &AutoTuneFilters) -> u64 {
         const DEFAULT_BUFFER_MS: u64 = 500;
         const MARGIN_MS: u64 = 500;
         let table_max = self
@@ -587,11 +720,14 @@ impl AutoTuneState {
             .cloned()
             .fold(0.0_f64, f64::max);
         let configured = settings.lambda_delay_ms.max(0.0).max(table_max);
-        if configured <= 0.0 {
+        let for_delay = if configured <= 0.0 {
             DEFAULT_BUFFER_MS
         } else {
             (configured as u64 + MARGIN_MS).max(DEFAULT_BUFFER_MS)
-        }
+        };
+        // The steadiness check reads the same buffer, so it has to reach back
+        // far enough to see the whole window it is asked about.
+        for_delay.max(filters.min_steady_ms + MARGIN_MS)
     }
     /// Prune old entries from the data buffer
     fn prune_data_buffer(&mut self, current_timestamp_ms: u64) {
@@ -690,6 +826,37 @@ impl AutoTuneState {
 
     /// Which filter rejected a sample, for the diagnostic log. Mirrors the
     /// order of the checks in `passes_filters`.
+    /// Have rpm and load held steady for `filters.min_steady_ms` before `point`?
+    ///
+    /// Reads the correlation buffer rather than keeping a second history, so
+    /// the window it sees is exactly the window that was recorded. The buffer
+    /// is sized to cover it in [`Self::required_buffer_ms`].
+    ///
+    /// A window the buffer cannot cover yet - the first samples of a session,
+    /// or the far side of a gap in the log - is *not* steady. Treating a short
+    /// history as proof of steadiness would wave through exactly the samples
+    /// taken right after a transient.
+    fn is_steady(&self, point: &VEDataPoint, filters: &AutoTuneFilters) -> bool {
+        if filters.min_steady_ms == 0 {
+            return true;
+        }
+        let window_start = point.timestamp_ms.saturating_sub(filters.min_steady_ms);
+        let mut reached_back = false;
+        for p in self.data_buffer.iter().rev() {
+            if p.timestamp_ms < window_start {
+                reached_back = true;
+                break;
+            }
+            if (p.rpm - point.rpm).abs() > STEADY_RPM_TOLERANCE
+                || (p.load - point.load).abs() > STEADY_LOAD_TOLERANCE
+                || p.fuel_cut_active == Some(true)
+            {
+                return false;
+            }
+        }
+        reached_back
+    }
+
     fn rejection_reason(point: &VEDataPoint, filters: &AutoTuneFilters) -> &'static str {
         if point.rpm < filters.min_rpm || point.rpm > filters.max_rpm {
             return "rpm out of range";
@@ -719,6 +886,27 @@ impl AutoTuneState {
         "custom_filter"
     }
 
+    /// Whether a sample counts, and if not, which filter refused it.
+    ///
+    /// The single place that answers the question, so the live path and offline
+    /// analysis cannot disagree about what a session would have accepted.
+    /// Steadiness is settled here rather than in [`Self::rejection_reason`],
+    /// which has no buffer to consult and would report the catch-all instead.
+    pub fn classify(
+        &self,
+        point: &VEDataPoint,
+        filters: &AutoTuneFilters,
+    ) -> Result<(), &'static str> {
+        if !self.is_steady(point, filters) {
+            return Err("rpm/load not steady");
+        }
+        if self.passes_filters(point, filters) {
+            Ok(())
+        } else {
+            Err(Self::rejection_reason(point, filters))
+        }
+    }
+
     pub fn add_data_point(
         &mut self,
         point: VEDataPoint,
@@ -738,23 +926,22 @@ impl AutoTuneState {
         // the RPM-curve's ~200 ms max (this NA6 measures ~990 ms); the old
         // fixed 500 ms buffer silently pruned those away, so strict mode
         // dropped every such sample. Must run before pruning below.
-        self.buffer_max_age_ms = self.required_buffer_ms(settings);
+        self.buffer_max_age_ms = self.required_buffer_ms(settings, filters);
 
         // Always add to buffer for lambda delay correlation
         self.data_buffer.push_back(point.clone());
         self.prune_data_buffer(point.timestamp_ms);
 
-        if !self.passes_filters(&point, filters) {
+        if let Err(reason) = self.classify(&point, filters) {
             // Count per reason for the UI's rejection indicator (issue #132):
             // a session that accepts nothing looks exactly like a broken one.
-            let reason = Self::rejection_reason(&point, filters);
             *self.rejected_by_reason.entry(reason).or_insert(0) += 1;
             // Throttled so a full drive doesn't flood the log, but enough to
             // show *why* AutoTune "does nothing": compare these against the
             // active filter thresholds (a warm-up CLT below min_clt and a
             // tip-in TPS rate above max_tps_rate are the usual culprits).
-            static REJECTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let n = REJECTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let n = self.rejects_logged;
+            self.rejects_logged += 1;
             if n < 5 || n.is_multiple_of(100) {
                 // Name the specific filter. Previously the line printed only
                 // rpm/clt/tps_rate, so a rejection by load bounds or accel
@@ -846,7 +1033,6 @@ impl AutoTuneState {
         // actually in when that exhaust charge was produced.
         let cell_rpm = historical_point.rpm;
         let cell_load = historical_point.load;
-        let cell_ve = historical_point.ve;
 
         let x_idx = self.find_bin_index(cell_rpm, table_x_bins);
         let y_idx = self.find_bin_index(cell_load, table_y_bins);
@@ -857,6 +1043,35 @@ impl AutoTuneState {
 
         let cell_x_idx = x_idx.unwrap();
         let cell_y_idx = y_idx.unwrap();
+
+        // The VE this correction is *about* is the cell's own table value, not
+        // the `veCurr` the sample carried.
+        //
+        // `veCurr` is what the ECU interpolated between cells at that instant.
+        // A sample sitting between bins reports a blend of its neighbours, and
+        // scaling that blend by (measured / target) yields a number that is then
+        // written to the cell corner — a different quantity. Where a cell's
+        // samples sit off-centre the proposed change can come out with the wrong
+        // sign: a cell reading 45 interpolated against a table value of 50,
+        // asked for 2% more fuel, proposes 45.9 and so *removes* 4 VE.
+        //
+        // Replaying two logged drives through this function, anchoring on the
+        // cell instead moved the held-out AFR improvement from -6.6% to +39.5%
+        // and cut the share of samples made worse from 36.5% to 4.9%. An ideal
+        // per-cell correction on the same data reaches 40.9%, so this is
+        // substantially the whole gap.
+        //
+        // Falls back to the sample's own VE when no table has been supplied, so
+        // a caller that never calls `set_ve_table` keeps the old behaviour
+        // rather than silently correcting against zero.
+        let cell_ve = self
+            .reference_tables
+            .ve_table
+            .get(cell_y_idx)
+            .and_then(|row| row.get(cell_x_idx))
+            .copied()
+            .filter(|v| *v > 0.1)
+            .unwrap_or(historical_point.ve);
 
         if self.is_cell_locked(cell_x_idx, cell_y_idx) {
             return;
@@ -973,15 +1188,32 @@ impl AutoTuneState {
     ) -> f64 {
         let delta = recommended_value - beginning_value;
 
-        // Clamp by absolute value change
-        let clamped_delta = delta.clamp(
-            -authority.max_cell_value_change,
-            authority.max_cell_value_change,
-        );
+        // Both limits are magnitudes, so take them as such rather than
+        // trusting the sign: `f64::clamp` panics when `lo > hi`, and a
+        // negative limit is exactly what the UI sends when a tuner types "-5"
+        // into a `<input type="number">` that carries no `min`. Same reasoning
+        // as `clamp_to_rails`, which orders its pair for the same reason - but
+        // here the panic lands on the *first* accepted sample, inside the
+        // spawned realtime-stream task, which then dies with the gauges frozen
+        // and nothing surfaced to the user.
+        let max_abs_delta = authority.max_cell_value_change.abs();
+        let clamped_delta = if max_abs_delta.is_finite() {
+            delta.clamp(-max_abs_delta, max_abs_delta)
+        } else {
+            delta
+        };
 
-        // Clamp by percentage change
-        let max_pct_delta = beginning_value * (authority.max_cell_percentage_change / 100.0);
-        let final_delta = clamped_delta.clamp(-max_pct_delta, max_pct_delta);
+        // Clamp by percentage change. A non-finite `beginning_value` reaches
+        // here from the replay path (`LogChannels::point` passes a parsed NaN
+        // VE straight through), and `NaN <= NaN` is false, so the clamp would
+        // panic rather than propagate.
+        let max_pct_delta =
+            (beginning_value * (authority.max_cell_percentage_change / 100.0)).abs();
+        let final_delta = if max_pct_delta.is_finite() {
+            clamped_delta.clamp(-max_pct_delta, max_pct_delta)
+        } else {
+            clamped_delta
+        };
 
         // Absolute rails last, so they bound the result no matter what the two
         // relative clamps allowed. Both of those are measured from
@@ -1003,6 +1235,22 @@ impl AutoTuneState {
             return Some(i);
         }
 
+        // Reject samples that fall outside the axis rather than pinning them to
+        // the nearest end bin. `axis_weight` deliberately hands an edge cell's
+        // sample full weight (there is no neighbour to share with), so an
+        // out-of-range sample used to vote at weight 1.0 in a cell it was never
+        // in - the exact over-weighting `HitWeighting` exists to remove. The
+        // defaults make it the normal case: `max_rpm` is 7000 while plenty of
+        // rpm axes stop at 6000, and `max_y_axis` is `None`, so every boost
+        // sample above the top load bin landed in the top row.
+        //
+        // "Outside" means further than half the adjacent bin span past the
+        // first/last bin, which is the same half-way rule that decides
+        // ownership between two interior bins.
+        if !Self::is_within_axis(value, bins) {
+            return None;
+        }
+
         bins.iter()
             .enumerate()
             .min_by(|(_, a), (_, b)| {
@@ -1011,6 +1259,33 @@ impl AutoTuneState {
                 da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
             })
             .map(|(i, _)| i)
+    }
+
+    /// Whether `value` is close enough to the axis to belong to one of its
+    /// bins. A single-bin axis has no span to reason about, so it accepts
+    /// everything, as it did before.
+    fn is_within_axis(value: f64, bins: &[f64]) -> bool {
+        let (Some(&first), Some(&last)) = (bins.first(), bins.last()) else {
+            return false;
+        };
+        if bins.len() < 2 {
+            return true;
+        }
+        // Axes are ascending in practice, but a descending one costs nothing
+        // to support and would otherwise reject every sample.
+        let (lo, lo_next) = if first <= last {
+            (first, bins[1])
+        } else {
+            (last, bins[bins.len() - 2])
+        };
+        let (hi, hi_prev) = if first <= last {
+            (last, bins[bins.len() - 2])
+        } else {
+            (first, bins[1])
+        };
+        let lo_margin = (lo_next - lo).abs() / 2.0;
+        let hi_margin = (hi - hi_prev).abs() / 2.0;
+        value >= lo - lo_margin && value <= hi + hi_margin
     }
 
     fn evaluate_custom_filter(&self, expr: &str, point: &VEDataPoint) -> Result<bool, String> {
@@ -1097,6 +1372,13 @@ impl AutoTuneState {
 
         // Transient filtering: reject if TPS is changing too fast
         if point.tps_rate.abs() > filters.max_tps_rate {
+            return false;
+        }
+
+        // Transient filtering by result rather than by cause: the throttle
+        // checks above and below cannot see a load change the pedal did not
+        // make. Off unless the tuner sets `min_steady_ms`.
+        if !self.is_steady(point, filters) {
             return false;
         }
 
@@ -1549,61 +1831,59 @@ mod tests {
     /// Captures `tracing` event messages into a shared Vec so a test can assert
     /// that a specific diagnostic actually fired (the whole point of D9: these
     /// drop paths used to be silent).
-    #[derive(Clone, Default)]
-    struct LogCapture(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
-    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogCapture {
-        fn on_event(&self, e: &tracing::Event<'_>, _c: tracing_subscriber::layer::Context<'_, S>) {
-            struct V(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
-            impl tracing::field::Visit for V {
-                fn record_debug(&mut self, f: &tracing::field::Field, v: &dyn std::fmt::Debug) {
-                    if f.name() == "message" {
-                        self.0.lock().unwrap().push(format!("{v:?}"));
-                    }
-                }
-            }
-            e.record(&mut V(self.0.clone()));
-        }
-    }
-
+    /// A sample the filters throw out must be visible afterwards, not vanish.
+    ///
+    /// Asserted on `rejection_counts` rather than on the `tracing` event the
+    /// same code emits. That is deliberate: `with_default` installs a
+    /// thread-local subscriber but mutates process-global tracing state to do
+    /// it, so in a parallel test binary the capture came back empty about one
+    /// run in eight - and the failure was never reproducible on its own. Three
+    /// attempts to stabilise it (pinning the level filter, rebuilding the
+    /// callsite interest cache before and then inside the dispatcher scope) all
+    /// looked fixed over twenty runs and still failed over forty-five.
+    ///
+    /// `rejection_counts` is the better assertion regardless: it is the same
+    /// information, it is what `autotune_misc` actually surfaces to the UI's
+    /// rejection indicator, and it is deterministic. The log line remains in
+    /// the code for the human reading a session log.
     #[test]
-    fn filter_rejected_sample_is_logged_not_silent() {
-        use tracing_subscriber::layer::SubscriberExt;
-        let cap = LogCapture::default();
-        let logs = cap.0.clone();
-        let sub = tracing_subscriber::registry().with(cap);
-        tracing::subscriber::with_default(sub, || {
-            let mut st = AutoTuneState::new();
-            st.start();
-            let s = AutoTuneSettings::default();
-            let f = AutoTuneFilters::default(); // min_clt = 160
-            let a = AutoTuneAuthorityLimits::default();
-            // clt=20 is far below min_clt: the sample must be rejected AND logged
-            // (before D9 this path returned silently). The reject log is
-            // throttled by a process-global counter, so feed a full throttle
-            // window (100+) to guarantee at least one line regardless of what
-            // other tests already put on that counter -- otherwise this flakes
-            // depending on test order.
-            let p = VEDataPoint {
-                rpm: 2000.0,
-                load: 50.0,
-                afr: 14.0,
-                ve: 50.0,
-                clt: 20.0,
-                tps: 5.0,
-                tps_rate: 0.0,
-                timestamp_ms: 1000,
-                ..Default::default()
-            };
-            for _ in 0..101 {
-                st.add_data_point(p.clone(), &[1000.0, 2000.0], &[40.0, 80.0], &s, &f, &a);
-            }
-        });
+    fn filter_rejected_sample_is_counted_not_silent() {
+        let mut st = AutoTuneState::new();
+        st.start();
+        let s = AutoTuneSettings::default();
+        let f = AutoTuneFilters::default(); // min_clt = 160
+        let a = AutoTuneAuthorityLimits::default();
+
         assert!(
-            logs.lock()
-                .unwrap()
-                .iter()
-                .any(|m| m.contains("rejected by filters")),
-            "a filtered-out sample must emit a diagnostic, not drop silently"
+            st.rejection_counts().is_empty(),
+            "a fresh session has rejected nothing"
+        );
+
+        // clt = 20 is far below min_clt, so this must be rejected AND recorded.
+        let p = VEDataPoint {
+            rpm: 2000.0,
+            load: 50.0,
+            afr: 14.0,
+            ve: 50.0,
+            clt: 20.0,
+            tps: 5.0,
+            tps_rate: 0.0,
+            timestamp_ms: 1000,
+            ..Default::default()
+        };
+        st.add_data_point(p, &[1000.0, 2000.0], &[40.0, 80.0], &s, &f, &a);
+
+        let counts = st.rejection_counts();
+        assert_eq!(
+            counts.len(),
+            1,
+            "one rejected sample should record exactly one reason, got {counts:?}"
+        );
+        let (reason, n) = counts[0];
+        assert_eq!(n, 1);
+        assert!(
+            reason.contains("clt"),
+            "the reason must name the filter that fired, got {reason:?}"
         );
     }
 
@@ -1614,7 +1894,10 @@ mod tests {
         let state = AutoTuneState::new();
         let settings = AutoTuneSettings::default();
         assert_eq!(settings.lambda_delay_ms, 0.0);
-        assert_eq!(state.required_buffer_ms(&settings), 500);
+        assert_eq!(
+            state.required_buffer_ms(&settings, &AutoTuneFilters::default()),
+            500
+        );
     }
 
     #[test]
@@ -1630,7 +1913,10 @@ mod tests {
         let x = vec![1000.0, 2000.0];
         let y = vec![50.0, 100.0];
 
-        assert_eq!(state.required_buffer_ms(&settings), 1400); // 900 + 500 margin
+        assert_eq!(
+            state.required_buffer_ms(&settings, &AutoTuneFilters::default()),
+            1400
+        ); // 900 + 500 margin
         assert_eq!(state.configured_or_curve_delay_ms(&settings, 1500.0), 900);
 
         // Feed samples spanning 0..1000 ms; the oldest (t=0) must survive,
@@ -1885,6 +2171,271 @@ mod authority_rail_tests {
 }
 
 #[cfg(test)]
+#[cfg(test)]
+mod fuel_tunable_tests {
+    use super::*;
+    use crate::ini::{TableDefinition, TableRole};
+
+    fn def_with(tables: &[(&str, TableRole)]) -> EcuDefinition {
+        let mut def = EcuDefinition::default();
+        for (name, role) in tables {
+            def.tables.insert(
+                (*name).to_string(),
+                TableDefinition {
+                    name: (*name).to_string(),
+                    title: (*name).to_string(),
+                    map: (*name).to_string(),
+                    x_bins: "xb".into(),
+                    y_bins: Some("yb".into()),
+                    x_size: 16,
+                    y_size: 16,
+                    role: *role,
+                    ..Default::default()
+                },
+            );
+        }
+        def
+    }
+
+    /// The one that breaks pistons.
+    ///
+    /// A lean cell asks for more fuel, so the correction multiplies by more
+    /// than one. On an ignition table that *adds advance*, and it does it at
+    /// the high-load cells where detonation lives. Every table in the INI used
+    /// to reach the pickers, so this was two clicks away.
+    #[test]
+    fn an_ignition_table_is_refused() {
+        let def = def_with(&[
+            ("veTable1Tbl", TableRole::Ve),
+            ("sparkTbl", TableRole::Ignition),
+        ]);
+        let why = fuel_tune_refusal(&def, "sparkTbl").expect("must refuse an ignition table");
+        assert!(why.contains("ignition"), "the reason must say why: {why}");
+        assert!(fuel_tune_refusal(&def, "veTable1Tbl").is_none());
+    }
+
+    /// Tuning the target towards itself converges on doing nothing, slowly,
+    /// while destroying the targets.
+    #[test]
+    fn the_afr_target_table_is_refused() {
+        let def = def_with(&[
+            ("veTable1Tbl", TableRole::Ve),
+            ("afrTable1Tbl", TableRole::AfrTarget),
+        ]);
+        assert!(fuel_tune_refusal(&def, "afrTable1Tbl").is_some());
+    }
+
+    /// Boost, dwell, VVT and friends are not fuel either.
+    #[test]
+    fn an_unrelated_table_is_refused_when_the_ini_labels_a_ve_table() {
+        let def = def_with(&[
+            ("veTable1Tbl", TableRole::Ve),
+            ("dwell_map", TableRole::Other),
+        ]);
+        assert!(fuel_tune_refusal(&def, "dwell_map").is_some());
+    }
+
+    /// An INI that labels nothing must stay usable: `Other` carries no
+    /// information there, so only the known-dangerous roles are refused.
+    #[test]
+    fn an_unlabelled_ini_still_allows_its_tables_but_never_ignition() {
+        let def = def_with(&[
+            ("mainFuel", TableRole::Other),
+            ("sparkTbl", TableRole::Ignition),
+        ]);
+        assert!(
+            fuel_tune_refusal(&def, "mainFuel").is_none(),
+            "refusing everything would make the feature useless on this INI"
+        );
+        assert!(
+            fuel_tune_refusal(&def, "sparkTbl").is_some(),
+            "still never ignition"
+        );
+    }
+
+    #[test]
+    fn a_table_that_does_not_exist_is_refused() {
+        let def = def_with(&[("veTable1Tbl", TableRole::Ve)]);
+        assert!(fuel_tune_refusal(&def, "nope").is_some());
+    }
+
+    /// The picker offers exactly what the guard would accept, so a user is
+    /// never shown a table that will be rejected on Apply.
+    #[test]
+    fn the_picker_list_matches_what_the_guard_allows() {
+        let def = def_with(&[
+            ("veTable1Tbl", TableRole::Ve),
+            ("veTable2Tbl", TableRole::Ve),
+            ("sparkTbl", TableRole::Ignition),
+            ("afrTable1Tbl", TableRole::AfrTarget),
+            ("boostTbl", TableRole::Other),
+        ]);
+        assert_eq!(
+            fuel_tunable_tables(&def),
+            vec!["veTable1Tbl", "veTable2Tbl"]
+        );
+        for name in fuel_tunable_tables(&def) {
+            assert!(fuel_tune_refusal(&def, &name).is_none());
+        }
+    }
+
+    /// The hand-stamped test above cannot catch an inference gap: it never
+    /// asks how the roles got there. This one parses a dual-table INI, so the
+    /// whole chain — parser, `[VeAnalyze]` config, `infer_table_roles`,
+    /// guard — runs as it does in the app. Before sibling inference, the
+    /// second VE table came out `Other` and vanished from the pickers
+    /// (issue #132: "the drop-down for selecting the second table isn't
+    /// opening" — an empty dropdown looks exactly like a broken one).
+    #[test]
+    fn a_parsed_dual_table_ini_offers_both_ve_tables() {
+        let ini = "[TableEditor]
+table = veTable1Tbl, veTable1, \"VE Table 1\", 2
+    xBins = rpmBins1, rpm
+    yBins = fuelLoadBins1, fuelLoad
+    zBins = veTable1
+table = veTable2Tbl, veTable2, \"VE Table 2\", 2
+    xBins = rpmBins2, rpm
+    yBins = fuelLoadBins2, fuelLoad
+    zBins = veTable2
+table = afrTable1Tbl, afrTable1, \"AFR Table 1\", 2
+    xBins = rpmBins1, rpm
+    yBins = fuelLoadBins1, fuelLoad
+    zBins = afrTable1
+table = sparkTbl, spark, \"Spark Table\", 2
+    xBins = rpmBins1, rpm
+    yBins = ignLoadBins, ignLoad
+    zBins = spark
+[VeAnalyze]
+veAnalyzeMap = veTable1Tbl, afrTable1Tbl, afr, egoCorrection
+";
+        let def = EcuDefinition::from_str(ini).expect("parses");
+        assert_eq!(
+            fuel_tunable_tables(&def),
+            vec!["veTable1Tbl", "veTable2Tbl"],
+            "both VE tables must be offered; spark and AFR tables must not"
+        );
+    }
+}
+
+#[cfg(test)]
+mod cell_anchor_tests {
+    use super::*;
+
+    const RPM: [f64; 3] = [2000.0, 3000.0, 4000.0];
+    const LOAD: [f64; 3] = [30.0, 50.0, 70.0];
+
+    fn point(rpm: f64, load: f64, ve: f64, afr: f64, t_ms: u64) -> VEDataPoint {
+        VEDataPoint {
+            rpm,
+            load,
+            map: load,
+            ve,
+            afr,
+            clt: 90.0,
+            timestamp_ms: t_ms,
+            fuel_cut_active: Some(false),
+            accel_enrich_active: Some(false),
+            ..Default::default()
+        }
+    }
+
+    fn settings() -> AutoTuneSettings {
+        AutoTuneSettings {
+            // No ramp or threshold: this test is about the sign and size of the
+            // correction, not about how cautiously it is approached.
+            base_weight: 0.0,
+            min_change: 0.0,
+            ..Default::default()
+        }
+    }
+
+    /// A lean cell must gain VE even when its samples sat between bins.
+    ///
+    /// The engine ran slightly off the 3000 rpm bin, so `veCurr` interpolated
+    /// to 45 while the cell itself holds 50. Anchoring the correction to the 45
+    /// and writing the result to the cell proposed 45.9 — a 4-point *cut* to a
+    /// cell that was asking for more fuel. Replayed against two real drives
+    /// that error alone accounted for the difference between a 6.6% regression
+    /// and a 39.5% improvement in held-out AFR.
+    #[test]
+    fn a_lean_cell_gains_ve_even_when_its_samples_sat_between_bins() {
+        let mut st = AutoTuneState::new();
+        st.set_reference_tables(AutoTuneReferenceTables {
+            ve_table: vec![vec![50.0; 3]; 3],
+            target_afr_table: vec![vec![14.0; 3]; 3],
+            lambda_delay_table: Vec::new(),
+        });
+        st.set_strict_lambda_match(false);
+        st.start();
+
+        // Measured 14.7 against a target of 14.0: lean, so VE must rise.
+        for i in 0..40 {
+            st.add_data_point(
+                point(3000.0, 50.0, 45.0, 14.7, i * 100),
+                &RPM,
+                &LOAD,
+                &settings(),
+                &AutoTuneFilters {
+                    min_clt: 71.0,
+                    ..Default::default()
+                },
+                &AutoTuneAuthorityLimits::default(),
+            );
+        }
+
+        let rec = st
+            .get_recommendations()
+            .into_iter()
+            .find(|r| (r.cell_x, r.cell_y) == (1, 1))
+            .expect("the 3000/50 cell was hit 40 times");
+        assert_eq!(
+            rec.beginning_value, 50.0,
+            "anchor must be the cell, not veCurr"
+        );
+        assert!(
+            rec.recommended_value > 50.0,
+            "a lean cell must gain VE; got {} (below 50 means the interpolated \
+             veCurr was scaled and written to the cell)",
+            rec.recommended_value
+        );
+        // 50 * 14.7/14.0 = 52.5
+        assert!(
+            (rec.recommended_value - 52.5).abs() < 0.1,
+            "expected ~52.5, got {}",
+            rec.recommended_value
+        );
+    }
+
+    /// Without a VE table the old behaviour must survive, so a caller that
+    /// never supplies one is not silently corrected against zero.
+    #[test]
+    fn no_ve_table_falls_back_to_the_samples_own_ve() {
+        let mut st = AutoTuneState::new();
+        st.set_strict_lambda_match(false);
+        st.start();
+        for i in 0..40 {
+            st.add_data_point(
+                point(3000.0, 50.0, 45.0, 14.7, i * 100),
+                &RPM,
+                &LOAD,
+                &settings(),
+                &AutoTuneFilters {
+                    min_clt: 71.0,
+                    ..Default::default()
+                },
+                &AutoTuneAuthorityLimits::default(),
+            );
+        }
+        let rec = st
+            .get_recommendations()
+            .into_iter()
+            .find(|r| (r.cell_x, r.cell_y) == (1, 1))
+            .expect("cell hit");
+        assert_eq!(rec.beginning_value, 45.0);
+    }
+}
+
+#[cfg(test)]
 mod hit_weighting_tests {
     use super::*;
 
@@ -1953,7 +2504,6 @@ mod hit_weighting_tests {
     fn the_weighted_mean_reduces_to_the_plain_mean_under_uniform() {
         let samples: [f64; 4] = [90.0, 100.0, 110.0, 95.0];
         let (mut cma, mut wtot) = (samples[0], 0.0);
-        cma = samples[0];
         for (i, x) in samples.iter().enumerate() {
             let w = 1.0;
             wtot += w;
@@ -2162,16 +2712,54 @@ mod weighting_approach_tests {
         assert_eq!(at(HitWeighting::Uniform), 1.0);
         assert!((at(HitWeighting::CellProximity) - 0.5).abs() < 1e-9);
         assert!((at(HitWeighting::CellProximitySquared) - 0.25).abs() < 1e-9);
-        // exactly halfway still counts under centre-only; past it does not
-        assert_eq!(at(HitWeighting::CellCentreOnly), 1.0);
+        // A sample halfway to the neighbour is exactly the ambiguous case
+        // centre-only exists to refuse.
+        assert_eq!(at(HitWeighting::CellCentreOnly), 0.0);
     }
 
     #[test]
-    fn centre_only_drops_a_sample_past_the_halfway_point() {
+    fn centre_only_drops_a_sample_that_is_not_well_inside_the_cell() {
         let w = HitWeighting::CellCentreOnly;
         // 3400 of the way from 2000 to 4000 is 70% - too far to claim.
         assert_eq!(w.weight(3400.0, 50.0, 2, 1, &RPM, &LOAD), 0.0);
         assert_eq!(w.weight(2200.0, 50.0, 2, 1, &RPM, &LOAD), 1.0);
+    }
+
+    /// Centre-only must actually reject something once samples are assigned the
+    /// way the real code assigns them.
+    ///
+    /// Samples go to their *nearest* bin, so `axis_weight` never drops below
+    /// 0.5 in practice. The original 0.5 threshold therefore accepted every
+    /// sample, making this option a silent synonym for `Uniform` - a choice
+    /// offered in the UI that changed nothing. The old test missed it by
+    /// pairing 3400 rpm with cell 2 (2000 rpm), which `find_bin_index` would
+    /// never produce: 3400 is nearest to 4000.
+    #[test]
+    fn centre_only_is_not_merely_uniform() {
+        let st = AutoTuneState::new();
+        let (mut kept, mut dropped) = (0, 0);
+        for rpm in (600..=7000).step_by(50) {
+            let rpm = f64::from(rpm);
+            let x = st.find_bin_index(rpm, &RPM).expect("a bin for every rpm");
+            let y = st.find_bin_index(50.0, &LOAD).expect("a bin for 50 load");
+            // Whatever the rule is, it may never discount a sample the uniform
+            // rule would have counted at full weight *and* claim to be selective
+            // without ever selecting.
+            assert!(HitWeighting::Uniform.weight(rpm, 50.0, x, y, &RPM, &LOAD) == 1.0);
+            if HitWeighting::CellCentreOnly.weight(rpm, 50.0, x, y, &RPM, &LOAD) > 0.0 {
+                kept += 1;
+            } else {
+                dropped += 1;
+            }
+        }
+        assert!(
+            dropped > 0,
+            "centre-only accepted all {kept} nearest-bin samples: it is Uniform under another name"
+        );
+        assert!(
+            kept > 0,
+            "centre-only rejected everything, which is no more useful"
+        );
     }
 
     #[test]
@@ -2198,5 +2786,111 @@ mod weighting_approach_tests {
                 "{w:?} discounted a sample taken exactly at the cell centre"
             );
         }
+    }
+}
+
+/// Regressions for the 2026-09-05 audit findings that live in this module:
+/// authority-limit clamp ordering, `lock_cells` duplication and the missing
+/// axis range check in `find_bin_index`.
+#[cfg(test)]
+mod audit_regression_tests {
+    use super::*;
+
+    fn rails() -> AutoTuneAuthorityLimits {
+        AutoTuneAuthorityLimits {
+            max_cell_value_change: 10.0,
+            max_cell_percentage_change: 20.0,
+            min_cell_value: 0.0,
+            max_cell_value: 200.0,
+        }
+    }
+
+    /// `Max Change/Cell` is a bare `<input type="number">` with no `min`, so a
+    /// typed "-5" reaches this function verbatim. `f64::clamp` panics when
+    /// `lo > hi`, and this runs on the *first* accepted sample inside the
+    /// spawned realtime-stream task — which dies silently, freezing the gauges
+    /// with no error surfaced anywhere.
+    #[test]
+    fn a_negative_authority_limit_clamps_instead_of_panicking() {
+        let authority = AutoTuneAuthorityLimits {
+            max_cell_value_change: -5.0,
+            ..rails()
+        };
+        let got = AutoTuneState::apply_authority_limits(50.0, 55.0, &authority);
+        assert!(
+            (got - 55.0).abs() < 1e-9,
+            "a -5 limit must behave as a 5 limit, got {got}"
+        );
+
+        let authority = AutoTuneAuthorityLimits {
+            max_cell_percentage_change: -20.0,
+            ..rails()
+        };
+        let got = AutoTuneState::apply_authority_limits(50.0, 58.0, &authority);
+        assert!(
+            (got - 58.0).abs() < 1e-9,
+            "a -20% limit must behave as a 20% limit, got {got}"
+        );
+    }
+
+    /// The replay path parses a VE straight out of the log, so a `NaN` cell
+    /// value reaches here unfiltered. `NaN * 0.2` is `NaN`, and
+    /// `clamp(-NaN, NaN)` fails the `min <= max` assertion.
+    #[test]
+    fn a_non_finite_beginning_value_does_not_panic() {
+        for begin in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let got = AutoTuneState::apply_authority_limits(begin, 55.0, &rails());
+            assert!(
+                got.is_finite() || got.is_nan(),
+                "must return, not panic (begin={begin}, got={got})"
+            );
+        }
+    }
+
+    /// The UI sends the *current selection* on every Lock click, so locking A,
+    /// extending the selection to A+B and locking again stores A twice.
+    /// `unlock_cells` removed only the first match, leaving the backend
+    /// silently skipping a cell the frontend shows as unlocked.
+    #[test]
+    fn locking_a_cell_twice_still_unlocks_it_in_one_call() {
+        let mut state = AutoTuneState::new();
+        state.lock_cells(vec![(1, 2)]);
+        state.lock_cells(vec![(1, 2), (3, 4)]);
+        assert!(state.is_cell_locked(1, 2));
+
+        state.unlock_cells(vec![(1, 2)]);
+        assert!(
+            !state.is_cell_locked(1, 2),
+            "one unlock must undo any number of locks of the same cell"
+        );
+        assert!(state.is_cell_locked(3, 4), "unrelated locks must survive");
+    }
+
+    /// `find_bin_index` fell through to a nearest-bin search with no range
+    /// check, so a sample far outside the axis landed in the edge cell — and
+    /// `axis_weight` hands an edge cell's sample full weight, which is exactly
+    /// the over-weighting `HitWeighting` exists to remove. The default
+    /// `max_rpm` of 7000 on a 6000-rpm axis makes this the normal case.
+    #[test]
+    fn a_sample_far_outside_the_axis_gets_no_bin() {
+        let state = AutoTuneState::new();
+        let rpm = [1000.0, 2000.0, 3000.0, 4000.0, 5000.0, 6000.0];
+
+        assert_eq!(
+            state.find_bin_index(7000.0, &rpm),
+            None,
+            "1000 rpm past 6000"
+        );
+        assert_eq!(
+            state.find_bin_index(300.0, &rpm),
+            None,
+            "700 rpm below 1000"
+        );
+
+        // Within half the adjacent bin span the sample is genuinely the edge
+        // cell's, and rejecting it would discard the ends of the map.
+        assert_eq!(state.find_bin_index(6400.0, &rpm), Some(5));
+        assert_eq!(state.find_bin_index(600.0, &rpm), Some(0));
+        assert_eq!(state.find_bin_index(3400.0, &rpm), Some(2));
     }
 }

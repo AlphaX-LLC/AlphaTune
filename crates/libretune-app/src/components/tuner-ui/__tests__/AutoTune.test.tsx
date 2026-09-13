@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
@@ -24,7 +24,12 @@ const TABLE_DATA = {
 function mockInvoke() {
   (invoke as unknown as any).mockImplementation((cmd: string) => {
     if (cmd === 'get_ve_analyze_config') return Promise.resolve(null);
-    if (cmd === 'get_tables') return Promise.resolve([{ name: 'veTable1Tbl', title: 'VE Table' }]);
+    if (cmd === 'get_tables')
+      return Promise.resolve([
+        { name: 'veTable1Tbl', title: 'VE Table' },
+        { name: 'sparkTbl', title: 'Spark Advance' },
+      ]);
+    if (cmd === 'list_tunable_tables') return Promise.resolve(['veTable1Tbl']);
     if (cmd === 'get_table_data') return Promise.resolve(TABLE_DATA);
     if (cmd === 'get_available_channels') return Promise.resolve([]);
     return Promise.resolve();
@@ -222,7 +227,7 @@ describe('AutoTune settings persistence', () => {
     await userEvent.clear(delay);
     await userEvent.type(delay, '470');
     await waitFor(() =>
-      expect(localStorage.getItem('libretune.autotune.settings.v1.settings'))
+      expect(localStorage.getItem('libretune.autotune.settings.v2.settings'))
         .toContain('470'),
     );
 
@@ -232,8 +237,71 @@ describe('AutoTune settings persistence', () => {
   });
 
   it('falls back to defaults when stored state is corrupt', async () => {
-    localStorage.setItem('libretune.autotune.settings.v1.settings', '{not json');
+    localStorage.setItem('libretune.autotune.settings.v2.settings', '{not json');
     render(<ToastProvider><AutoTune isConnected onClose={() => {}} /></ToastProvider>);
     expect((await delayInput()).value).toBe('0');
+  });
+});
+
+/**
+ * The spark table must never be offered.
+ *
+ * AutoTune scales the selected table by measured/target AFR. A lean cell asks
+ * for more fuel, so the factor exceeds one — on an ignition table that *adds
+ * advance*, at the high-load cells where detonation lives. `get_tables` returns
+ * every table in the INI, so before this the spark table sat in the dropdown
+ * next to the VE table, live-writing to the ECU.
+ */
+test('tables that are not fuel tables are kept out of the picker', async () => {
+  mockInvoke();
+  render(
+    <ToastProvider>
+      <AutoTune tableName="" onClose={() => {}} isConnected />
+    </ToastProvider>,
+  );
+
+  await waitFor(() => {
+    expect(screen.getByRole('option', { name: /VE Table/i })).toBeInTheDocument();
+  });
+  expect(screen.queryByRole('option', { name: /Spark Advance/i })).not.toBeInTheDocument();
+});
+
+// A negative authority limit is nonsensical (it pairs with a backend fix
+// that now rejects/clamps it too) - the UI should never even let a tuner
+// type one in.
+describe('AutoTune authority limit inputs reject negative values', () => {
+  const authorityInput = async (labelPattern: RegExp) => {
+    const label = await screen.findByText(labelPattern);
+    const input = label.parentElement?.querySelector('input[type="number"]');
+    if (!input) throw new Error(`authority input not found next to label matching ${labelPattern}`);
+    return input as HTMLInputElement;
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    mockInvoke();
+  });
+
+  it('marks Max Change/Cell (VE) and Max Change/Cell (%) with min="0"', async () => {
+    render(<ToastProvider><AutoTune isConnected onClose={() => {}} /></ToastProvider>);
+
+    const perCell = await authorityInput(/Max Change\/Cell \(VE\):/);
+    const percent = await authorityInput(/Max Change\/Cell \(%\):/);
+
+    expect(perCell.min).toBe('0');
+    expect(percent.min).toBe('0');
+  });
+
+  it('clamps a negative value back to 0 instead of accepting it', async () => {
+    render(<ToastProvider><AutoTune isConnected onClose={() => {}} /></ToastProvider>);
+
+    const perCell = await authorityInput(/Max Change\/Cell \(VE\):/);
+    // A single change event (as a paste, or the number input's up/down
+    // arrows past 0, would deliver) rather than userEvent.type's
+    // per-keystroke simulation, which — being a controlled input — re-renders
+    // mid-sequence and no longer reflects what one real "-5" entry produces.
+    fireEvent.change(perCell, { target: { value: '-5' } });
+
+    await waitFor(() => expect(perCell.value).toBe('0'));
   });
 });

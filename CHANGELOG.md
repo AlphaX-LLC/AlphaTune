@@ -13,6 +13,238 @@ relevant.
 
 ## [Unreleased]
 
+### 2026-08-28 — AutoTune second-table picker & table trace line (issue #132 follow-ups)
+
+Two reports from the issue #132 thread after the Aug 20 fixes: a
+dual-table user could no longer select the second VE table in AutoTune,
+and the live trace line was missing (tab-view tables) or too faint
+(dialog-view tables) to locate the active cell.
+
+#### Fixed
+- **Second VE table back in the AutoTune pickers** — `infer_table_roles`
+  now extends a role to numbered siblings of the `[VeAnalyze]`-labelled
+  table (`veTable1Tbl` → `veTable2Tbl`, likewise for AFR targets).
+  `[VeAnalyze]` names exactly one table because the analyzer runs one at
+  a time, so `veTable2Tbl` fell through to `Other`, the fuel-tune guard
+  refused it, and both table pickers (which list only guard-approved
+  tables) stopped offering it — an empty dropdown reads exactly like a
+  broken one. The sibling rule is prefix + digits + suffix with the
+  digits differing, so `veTableMafTbl` (no number) and cross-family
+  names stay unlabelled. The guard itself is unchanged and remains
+  authoritative for both the picker list and `start_autotune`.
+- **Secondary table selector empty state** — with a single tunable
+  table the secondary select echoed the primary (`|| tables[0]`
+  fallback) and looked dead; it now shows a disabled "No other fuel
+  tables" placeholder.
+
+#### Added
+- **Trace line in the tab-view table editor** — `tuner-ui/TableEditor`
+  (spark tables, the 3D-map menu entries) previously had no line at
+  all, only per-cell fills: "no indication of the current position"
+  (issue #132). It now draws the same SVG trail the dialog-embedded
+  editor has — 3 px stroke, 4 px dots, age-faded per segment, halo +
+  solid dot on the current cell — positioned over measured grid
+  geometry (ResizeObserver), layered under the sticky axis headers, and
+  orientation-aware for `yAxisBottom`.
+- **Current-cell highlight in AutoTune** — the `current` cell pulse
+  existed in CSS but `currentCell` was dead state (setter never
+  called). It is now derived from the table's own axis channels via the
+  realtime store (`useChannels`, nearest-bin).
+- **rpm/map channel fallback in the tab view** — an INI that declares
+  no axis output channels previously showed no cursor at all (silent
+  bail-out); the tab view now falls back to the canonical `rpm`/`map`
+  channels exactly like the dialog editor, and Follow Mode is no
+  longer disabled in that case.
+
+#### Changed
+- **Trail visibility in the dialog-embedded editor** — `TableGrid`'s
+  trail bumped from 2 px stroke / 3 px dots to 3 px / 4 px with round
+  joins and caps, plus a halo + solid dot on the newest point ("the
+  line is too small to identify which cell is active", issue #132).
+
+### 2026-08-26 — AI Assistant: the apply path made real, analyst tools, trust & traceability, UX
+
+Four-phase enhancement of the bring-your-own-LLM assistant. The headline
+fix: **approved proposals previously never reached the tune** —
+`agent_apply_proposals` only validated and flagged `tune_modified`; nothing
+wrote values (no frontend fallback either). The safety model is unchanged
+and strictly strengthened: everything below adds validation, traceability,
+or gating; nothing widens what the model can do.
+
+#### Fixed
+- **Apply path** — `agent_apply_proposals` now applies validated actions:
+  table edits / bulk ops are coalesced per table into one read-modify-write
+  through `update_table_z_values_internal` (the exact path the table editors
+  use — cache + tune mirror + ECU RAM write, no burn), constants go through
+  `update_constant_internal` (which runs the pin-conflict guard for bits
+  constants). A table group fails as a unit; partial grids are never
+  written. Pure grid application lives in core `agent::apply`
+  (`apply_table_actions_to_grid`, unit-tested; converts the model's `(x,y)`
+  cell convention to `table_ops`' `(row,col)`).
+- **The two dead read tools** — `summarize_tune_context` and
+  `tune_health_check` were in the catalogue but unhandled by
+  `LiveReadExecutor` (the model got "no executor available"). Both now run
+  against the live grid + AutoTune session recommendations (per-table
+  matched, primary vs configured secondary), with the live operating point
+  (RPM / load / AFR + located cell) from a realtime poll. 2D tables skip
+  the anomaly/prediction engines instead of feeding them the placeholder
+  axis.
+
+#### Added
+- **Capability tier enforcement** — `ai_capability_tier` was stored but
+  gated nothing. New `CapabilityTier` in core (`read` ⊂ `tune` ⊂ `config`):
+  `catalogue_for_tier` filters the tools attached to every request AND
+  `map_tool_call` hard-rejects out-of-tier propose calls (defense in depth
+  against hallucinated tool calls). Unknown settings values collapse to
+  read-only. Settings copy now documents the cumulative semantics.
+- **`get_realtime_snapshot` read tool** — one-shot ECU poll (factored
+  `realtime_snapshot_internal`, shared with the command), curated to
+  tuning-relevant channels (canonical names first, substring matches after,
+  capped at 24 entries).
+- **`query_datalog` read tool** — summary stats (min/max/mean/last, ≤50
+  channels) or tail rows (≤50 rows × ≤12 cols) over a saved project datalog
+  or the in-memory session; bounded to control token cost. Unknown log
+  names return the available list (self-healing retry). New `read_csv` in
+  core `datalog::format` handles the streaming format and the manual-save
+  `Time (ms)` format, BOMs, and malformed rows (tests included);
+  `datalog::format` is now a public module.
+- **Pin-conflict warnings on proposals** — constant proposals are
+  post-processed in `agent_send_message` via `pin_conflict_warning` (a
+  non-blocking variant of `deny_if_pin_conflict`); conflicts surface as
+  validation warnings in the review queue instead of silently passing.
+- **Batch drift warnings** — the apply path warns (does not block) when the
+  accepted cell edits for a table shift the edited cells' mean by >10%:
+  individually-bounded edits can still walk a whole table. New
+  `ApplyProposalsResponse { results, batch_warnings, restore_point,
+  auto_committed, suggest_commit }`; ProposalQueue shows batch warnings.
+- **Unit-aware reads** — the frontend passes its display-unit preferences
+  (localStorage) per request; `read_constant` converts temperature /
+  pressure / AFR values and min/max to the user's units (original preserved
+  as `original_value`).
+- **Pre-apply restore point** — a restore point is created (factored
+  `create_restore_point_internal`) before any write, so every AI apply is a
+  one-click rollback; the filename is returned and shown to the user.
+- **Git traceability** — per `auto_commit_on_save`: `"always"` saves the
+  tune (factored `save_tune_to_project_internal`) and commits via the new
+  `commit_project_state` (skips silently when the project has no repo —
+  never auto-initializes one); `"ask"` returns a prepared commit message
+  (`AI assistant: N changes (table:x ×n, …)`) for the UI to offer after
+  the user saves.
+- **API key → OS keychain** — new `ai_keychain` module (keyring crate;
+  Windows Credential Manager / macOS Keychain / Linux Secret Service).
+  Plaintext keys migrate to the keychain on first load; saves blank the
+  file copy when the keychain holds the key; clearing the key deletes it.
+  Graceful plaintext fallback when no keychain backend exists (headless
+  Linux, locked sessions) — the assistant never breaks.
+- **`agent:progress` events** — new `TurnObserver` trait in core
+  (`run_turn_observed`); the command layer emits thinking / reading_tool /
+  done, and the chat's pending bubble shows live "reading veTable1…"
+  activity through multi-second read rounds.
+- **"Ask AI" table button** — table editors' toolbar emits `agent:ask`
+  with table/title/axes/selection; App opens the panel, which injects the
+  context into the next turn's system prompt and pre-fills the input.
+- **Token usage display** — per-turn `Proposal.usage` accumulated per chat
+  and shown in the panel header (resets on chat switch).
+- **Provider presets** — Settings gains a preset picker (OpenAI / Anthropic
+  / Google / **Ollama local** / **LM Studio local**) that sets provider +
+  base URL + suggested model; local presets carry an explicit
+  data-stays-on-this-machine note.
+
+#### Changed
+- `OrchestratorInputs` gains `capability_tier` (default: read-only);
+  `run_turn` delegates to `run_turn_observed` (observer optional).
+- `LiveReadExecutor` handles all 8 read tools; `is_read_tool` moved to
+  core `agent::tools` (shared by orchestrator + tier checks).
+- `Settings` derives `Clone` (keychain blank-on-write needs a copy).
+
+### 2026-08-26 — Online INI listing cache: instant dialog, manual refresh, background TTL refresh
+
+Follow-up to the online-sources work above: the multi-source listing scan
+(rusEFI + epicEFI walks are the slow part, ~8–30 s) no longer runs on every
+dialog open.
+
+#### Added
+- **Persisted listing cache** — the full listing is saved to
+  `<app_data>/online_ini_cache.json` after each successful scan and loaded on
+  the next session, so the "Search for INI Online" dialog opens instantly with
+  the previous results.
+- **"Listing last updated" display** — the dialog shows when the cached
+  listing was last refreshed from the network (RFC 3339 timestamp,
+  locale-formatted).
+- **Manual Refresh button** — `refresh_online_inis` command forces a network
+  re-scan bypassing the TTL; the button shows a spinning icon while running
+  and an amber notice ("Refresh failed — showing the cached listing") when
+  the network fails but a cache exists.
+- **Background TTL refresh** — `refresh_online_inis_if_stale` is polled every
+  30 minutes from the app; it is a no-op while the cache is fresh and refreshes
+  automatically once the 24 h TTL expires (`ONLINE_INI_CACHE_TTL_SECS`). Daily
+  matches the fastest upstream (rusEFI/epicEFI publish daily bundles), so new
+  firmware stays discoverable without a manual refresh.
+- Cache tests: save/load roundtrip (incl. corrupt-file and version-guard
+  cases), staleness by age, plus a live refresh→persist→reload test.
+
+#### Changed
+- **Refresh is non-clobbering** — the new listing is built off to the side and
+  only swapped in when at least one source responded; a total network failure
+  keeps the previous cache and timestamp instead of wiping it (offline-safe).
+  A partial failure (e.g. one of four sources down) keeps the other sources'
+  results and logs a warning.
+- **`search_online_inis` response extended** — now returns
+  `{ entries, last_updated, refreshed }` instead of a bare entry array; the
+  signature-mismatch dialog and connect wizard call sites updated.
+- First-load message now reads "Searching online repositories, please wait…".
+
+### 2026-08-26 — Online INI sources: official rusEFI/epicEFI bundle servers, Speeduino releases
+
+First slice of #181's coverage gap: the online INI repository now downloads
+from each platform's *official* definition source instead of only GitHub
+directory listings, and the auto-search can actually find matches.
+
+#### Added
+- **epicEFI online INI source** — `content.epicefi.com/firmware/ini/`, a
+  rusEFI white-label publishing the same
+  `{branch}/{year}/{month}/{day}/{board}/{hash}.ini` bundle layout. New
+  `IniSource::EpicEFI`, wired through `download_ini` and the browse dialog.
+- **rusEFI/epicEFI direct signature→URL resolution** — a `rusEFI`-style
+  signature (`rusEFI master.2026.08.26.proteus_f4.1739931529`) encodes the
+  exact bundle path, so `search(Some(sig))` now derives the INI URL directly
+  (new `BundleSignature` parser, same format rusEFI's own console uses) and
+  verifies it with a HEAD probe. Works for *any* published firmware, not just
+  the newest day.
+- **Speeduino release INIs** — the `.ini` asset attached to each tagged
+  firmware release (e.g. `202501.7`) is now listed alongside the
+  master-tracking `reference/speeduino.ini`, so released firmware gets its
+  matching definition.
+- **Apache autoindex browse walk** — signature-less search walks each
+  autoindex server down to the newest day and lists every board's INI
+  (concurrently, semaphore-capped at 8) so the "Search for INI Online"
+  dialog shows real, per-board definitions for rusEFI and epicEFI.
+- Live-network tests (ignored by default) for the bundle-URL derivation and
+  the full-source browse walk.
+
+#### Changed
+- **rusEFI source moved from GitHub fragments to the official bundle server**
+  (`rusefi.com/online/ini/rusefi/`) — the old GitHub `contents/firmware/
+  tunerstudio` listing only exposed fragment INIs (`gauge_declarations.ini`,
+  `top_level_menu.ini`, …) that are not loadable definitions.
+- **FOME source now points at `firmware/tunerstudio/generated/`** — the
+  per-board generated INIs (`fome_proteus_f4.ini`, …) instead of the
+  fragment-only parent directory.
+- **Online signature matching rebuilt** — entries used to carry no signature
+  and required the file *name* to contain the full ECU signature verbatim, so
+  the mismatch auto-search could never match anything real. Entries now carry
+  reconstructed signatures (bundle paths, release tags) and match when every
+  file-name identity token (board, hash, version) appears in the ECU
+  signature's tokens.
+- Unit tests updated for the new endpoint structure; new tests cover
+  `BundleSignature` parsing/URL derivation, autoindex HTML link parsing, URL
+  joining, and token-based entry matching.
+
+#### Not yet covered
+- MegaSquirt MS2/MS3: AMP's firmware page is a Shopify portal with no
+  scrapeable direct-download listing (and MS firmware ships as zips); needs a
+  manual URL inventory or zip extraction support.
+
 ### 2026-08-23 — Dashboard performance & readability (issue #82)
 
 The dashboard redraw path was reworked around the three complaints in issue

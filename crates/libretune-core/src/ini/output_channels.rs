@@ -5,6 +5,10 @@
 use super::types::DataType;
 use serde::{Deserialize, Serialize};
 
+fn default_bit_storage() -> DataType {
+    DataType::U08
+}
+
 /// An output channel (real-time data) definition
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OutputChannel {
@@ -22,6 +26,22 @@ pub struct OutputChannel {
 
     /// For bits type: bit position
     pub bit_position: Option<u8>,
+    /// How many bits the field spans, from [`OutputChannel::bit_position`].
+    ///
+    /// `[5:7]` is three bits, not one. Speeduino packs `nSquirts` there and a
+    /// four-cylinder reports 2, which is `010` - so reading only the start bit
+    /// returns 0, and the INI's `pulseLimit = { cycleTime / nSquirts }` then
+    /// divides by zero and takes injector duty cycle with it.
+    pub bit_count: Option<u8>,
+
+    /// For bits type: the declared backing storage type (`bits, U32, ...`).
+    ///
+    /// `data_type` collapses to [`DataType::Bits`] for bit channels, which
+    /// loses the word width the bit position is measured against. Bit 11 of
+    /// a `U32` sits in a different byte under each endianness, so the width
+    /// has to survive parsing or every position above 7 decodes as zero.
+    #[serde(default = "default_bit_storage")]
+    pub bit_storage: DataType,
 
     /// Unit of measurement
     pub units: String,
@@ -49,6 +69,8 @@ impl OutputChannel {
             data_type,
             offset,
             bit_position: None,
+            bit_count: None,
+            bit_storage: DataType::U08,
             units: String::new(),
             scale: 1.0,
             translate: 0.0,
@@ -78,10 +100,16 @@ impl OutputChannel {
         self.expression.is_some()
     }
 
-    /// Size in bytes for this channel (0 for computed)
+    /// Size in bytes this channel reads out of the block (0 for computed).
+    ///
+    /// A bits channel reads its whole backing word, not a byte: `bits, U32,
+    /// 1, [8:8]` needs bytes 1..5 present. Reporting 0 let a bounds check
+    /// wave through a channel whose decode then returns `None`.
     pub fn size_bytes(&self) -> usize {
-        if self.is_computed() || self.data_type == DataType::Bits {
+        if self.is_computed() {
             0
+        } else if self.data_type == DataType::Bits {
+            self.bit_storage.size_bytes()
         } else {
             self.data_type.size_bytes()
         }
@@ -94,24 +122,35 @@ impl OutputChannel {
             return None;
         }
 
-        let raw = self
-            .data_type
-            .read_from_bytes(data, self.offset as usize, endian)?;
-
         if self.data_type == DataType::Bits {
             if let Some(pos) = self.bit_position {
-                // Prevent shift overflow - if bit position >= 8, treat as invalid
-                if pos < 8 {
-                    let bit_val = (raw as u8 >> pos) & 1;
-                    return Some(self.raw_to_display(bit_val as f64));
+                // Read the *backing word*, not one byte: a `bits, U32` field
+                // can name any of 32 positions, and which byte holds bit 11
+                // depends on the block's endianness.
+                let raw = self
+                    .bit_storage
+                    .read_from_bytes(data, self.offset as usize, endian)?;
+                let count = self.bit_count.unwrap_or(1).clamp(1, 64);
+                let mask: u64 = if count >= 64 {
+                    u64::MAX
                 } else {
-                    // For larger bit positions, use u64 shift
-                    let bit_val = ((raw as u64) >> (pos as u64)) & 1;
-                    return Some(self.raw_to_display(bit_val as f64));
-                }
+                    (1u64 << count) - 1
+                };
+                // A signed backing word (`bits, S08`) decodes negative when
+                // its top bit is set, and a negative float cast straight to
+                // `u64` saturates to 0 — every field would read as zero. Go
+                // through `i64` to keep the two's-complement bits instead.
+                // A position past the backing word reads 0 rather than
+                // panicking on an overflowing shift.
+                let word = raw as i64 as u64;
+                let bit_val = word.checked_shr(u32::from(pos)).unwrap_or(0) & mask;
+                return Some(self.raw_to_display(bit_val as f64));
             }
         }
 
+        let raw = self
+            .data_type
+            .read_from_bytes(data, self.offset as usize, endian)?;
         Some(self.raw_to_display(raw))
     }
 
@@ -173,6 +212,8 @@ impl Default for OutputChannel {
             data_type: DataType::U08,
             offset: 0,
             bit_position: None,
+            bit_count: None,
+            bit_storage: DataType::U08,
             units: String::new(),
             scale: 1.0,
             translate: 0.0,
@@ -210,6 +251,8 @@ pub fn parse_output_channel_line(name: &str, value: &str) -> Option<OutputChanne
                 data_type: DataType::F32, // Computed channels are float
                 offset: 0,
                 bit_position: None,
+                bit_count: None,
+                bit_storage: DataType::U08,
                 units: units.to_string(),
                 scale: 1.0,
                 translate: 0.0,
@@ -247,6 +290,7 @@ pub fn parse_output_channel_line(name: &str, value: &str) -> Option<OutputChanne
     let mut channel = OutputChannel::new(name, data_type, offset);
 
     if is_bits_prefix {
+        channel.bit_storage = data_type;
         channel.data_type = DataType::Bits;
         if parts.len() > 2 {
             let p2 = parts[2];
@@ -255,8 +299,21 @@ pub fn parse_output_channel_line(name: &str, value: &str) -> Option<OutputChanne
                 let range = p2.trim_matches(|c| c == '[' || c == ']');
                 let bit_parts: Vec<&str> = range.split(':').collect();
                 if let Some(bit_str) = bit_parts.first() {
-                    channel.bit_position = bit_str.parse().ok();
+                    channel.bit_position = bit_str.trim().parse().ok();
                 }
+                // `[start:end]` is inclusive both ends, the same arithmetic
+                // parse_bit_range_spec already does for [Constants].
+                channel.bit_count = match (channel.bit_position, bit_parts.get(1)) {
+                    (Some(start), Some(end)) => end
+                        .trim()
+                        .parse::<u8>()
+                        .ok()
+                        .filter(|e| *e >= start)
+                        .map(|e| e - start + 1),
+                    // A bare `[n]` is a single bit.
+                    (Some(_), None) => Some(1),
+                    _ => None,
+                };
             } else {
                 channel.units = p2.trim_matches('"').to_string();
             }
@@ -294,6 +351,51 @@ mod tests {
     }
 
     #[test]
+    fn a_bits_channel_keeps_the_width_its_bit_position_is_measured_against() {
+        // `data_type` collapses to `Bits`, which used to throw away the `U32`.
+        // Bit 11 then decoded off byte 0 alone and always read as zero — the
+        // demo INI puts `crank` exactly there.
+        let ch =
+            parse_output_channel_line("crank", "bits, U32, 852, [11:11]").expect("the line parses");
+        assert_eq!(ch.data_type, DataType::Bits);
+        assert_eq!(ch.bit_storage, DataType::U32);
+        assert_eq!(ch.bit_position, Some(11));
+        assert_eq!(ch.bit_count, Some(1));
+
+        let mut block = vec![0u8; 4];
+        block[1] = 0b0000_1000; // bit 11 of a little-endian U32
+        let mut positioned = ch.clone();
+        positioned.offset = 0;
+        assert_eq!(
+            positioned.parse(&block, super::super::Endianness::Little),
+            Some(1.0),
+            "bit 11 must be read out of the second byte"
+        );
+    }
+
+    #[test]
+    fn a_bits_channel_reports_the_width_it_actually_reads() {
+        // Reporting 0 let a bounds check wave through a channel whose decode
+        // then returns None: `bits, U32, 1, [8:8]` in a 2-byte block needs
+        // bytes 1..5, not byte 1.
+        let ch = parse_output_channel_line("flag", "bits, U32, 1, [8:8]").expect("parses");
+        assert_eq!(ch.size_bytes(), 4);
+        assert_eq!(
+            ch.parse(&[0u8; 2], super::super::Endianness::Little),
+            None,
+            "a block that short cannot hold the backing word"
+        );
+
+        // Single-byte bit channels are unchanged.
+        let byte_ch = parse_output_channel_line("run", "bits, U08, 0, [1:1]").expect("parses");
+        assert_eq!(byte_ch.size_bytes(), 1);
+        assert_eq!(
+            byte_ch.parse(&[0b0000_0010], super::super::Endianness::Little),
+            Some(1.0)
+        );
+    }
+
+    #[test]
     fn test_parse_computed_channel() {
         let ch = parse_output_channel_line("afr", "{ ego1 / 10.0 }, \"AFR\"");
         assert!(ch.is_some());
@@ -301,5 +403,75 @@ mod tests {
         assert!(ch.is_computed());
         assert_eq!(ch.expression.unwrap(), "ego1 / 10.0");
         assert_eq!(ch.units, "AFR");
+    }
+}
+
+#[cfg(test)]
+mod multibit_channel_tests {
+    use super::*;
+    use crate::ini::Endianness;
+
+    fn parse_line(line: &str) -> OutputChannel {
+        let (name, rest) = line.split_once('=').expect("name = spec");
+        parse_output_channel_line(name.trim(), rest).expect("parses")
+    }
+
+    /// Speeduino packs nSquirts into three bits. A four-cylinder reports 2,
+    /// which is `010` - so reading only the start bit returns 0, and the INI's
+    /// `pulseLimit = { cycleTime / nSquirts }` divides by zero. Injector duty
+    /// cycle then reads a permanent 0, which was confirmed against a live ECU:
+    /// byte 84 held 0b01000000 while LibreTune reported 0.0.
+    #[test]
+    fn a_multi_bit_field_reads_all_of_its_bits() {
+        let c = parse_line("nSquirts = bits, U08, 84, [5:7]");
+        assert_eq!(c.bit_position, Some(5));
+        assert_eq!(c.bit_count, Some(3));
+
+        let mut block = vec![0u8; 130];
+        block[84] = 0b0100_0000; // bits [5:7] = 010 = 2
+        assert_eq!(c.parse(&block, Endianness::Little), Some(2.0));
+
+        block[84] = 0b1110_0000; // = 7, the widest the field holds
+        assert_eq!(c.parse(&block, Endianness::Little), Some(7.0));
+    }
+
+    /// A six-bit error code must not collapse to one bit, or the Datalog
+    /// "Error ID" column can never name a fault.
+    #[test]
+    fn adjacent_fields_do_not_bleed_into_each_other() {
+        let err_num = parse_line("errorNum = bits, U08, 75, [0:1]");
+        let current = parse_line("currentError = bits, U08, 75, [2:7]");
+        assert_eq!(current.bit_count, Some(6));
+
+        let mut block = vec![0u8; 130];
+        // errorNum = 3, currentError = 42 -> 42<<2 | 3
+        block[75] = (42u8 << 2) | 3;
+        assert_eq!(err_num.parse(&block, Endianness::Little), Some(3.0));
+        assert_eq!(current.parse(&block, Endianness::Little), Some(42.0));
+    }
+
+    /// `bits, S08` with the sign bit set decodes negative; the fields
+    /// inside it must still read their bits (demo.ini declares several).
+    #[test]
+    fn a_signed_backing_word_with_its_sign_bit_set_still_reads_its_fields() {
+        let low = parse_line("afr_type = bits, S08, 753, [0:2]");
+        let high = parse_line("launchMode = bits, S08, 753, [6:7]");
+
+        let mut block = vec![0u8; 1024];
+        block[753] = 0b1100_0101; // -59 as i8: low bits = 5, high bits = 3
+        assert_eq!(low.parse(&block, Endianness::Little), Some(5.0));
+        assert_eq!(high.parse(&block, Endianness::Little), Some(3.0));
+    }
+
+    /// Single-bit flags keep working - most channels are these.
+    #[test]
+    fn a_single_bit_flag_is_unchanged() {
+        let c = parse_line("hasSync = bits, U08, 31, [7:7]");
+        assert_eq!(c.bit_count, Some(1));
+        let mut block = vec![0u8; 130];
+        block[31] = 0b1000_0000;
+        assert_eq!(c.parse(&block, Endianness::Little), Some(1.0));
+        block[31] = 0;
+        assert_eq!(c.parse(&block, Endianness::Little), Some(0.0));
     }
 }

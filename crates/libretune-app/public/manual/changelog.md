@@ -33,6 +33,7 @@ All notable changes to LibreTune will be documented in this file.
 - **WASM Plugin System** — Secure, sandboxed plugin architecture using WebAssembly. Plugins declare permissions and run without external dependencies.
 - **Dashboard Validation** — Automated validation of dashboard configurations against INI channel definitions.
 - **AI Assistant** — Bring-your-own-LLM co-pilot that helps tune and configure your ECU. Supports OpenAI, Anthropic, and Google providers (plus any OpenAI-compatible local endpoint like Ollama). The assistant only ever *proposes* changes — every proposal is validated against the INI, clamped to authority limits, and staged in a review queue for explicit user approval. Nothing burns automatically. Lives in a docked side panel (resizable, pop-out-able). Gated behind an "at your own risk" enablement.
+- **AI Assistant (enhanced)** — The assistant now *applies* approved proposals to the working tune (restore point first, still never burns); enforces the capability tier (read / tune / config, cumulative) on both the offered tools and incoming calls; reads live sensor snapshots and datalogs (summary stats or recent rows); flags pin conflicts and large batch shifts on proposals; shows live "reading X…" progress, a per-chat token counter, and an **Ask AI** button on every table editor; stores the API key in the OS keychain; and offers provider presets including local Ollama / LM Studio. Read results follow your display-unit preferences.
 - Git-based tune versioning with commit history, branches, and auto-commit settings
 - Comprehensive documentation system (API docs + user manual)
 - TuneHistoryPanel for viewing and managing tune history
@@ -45,7 +46,7 @@ All notable changes to LibreTune will be documented in this file.
 - Dashboard tab protection (cannot be accidentally closed; recoverable via View → Dashboard)
 - Configurable status bar channels (Settings → Status Bar Channels, max 8)
 - INI signature mismatch dialog with local and online INI search (the online search now runs automatically when a mismatch is reported; downloading still requires an explicit click)
-- Online INI repository search from Speeduino, rusEFI, and FOME GitHub repos
+- Online INI repository search from official sources: Speeduino (GitHub + Releases), rusEFI and epicEFI (official bundle servers), FOME (generated per-board INIs)
 - Per-table `.table` file import/export (TunerStudio-compatible "Save/Load Table to File" from the table toolbar)
 - AFR Delay Test (Tools → AFR Delay Test…) — automated exhaust transport-delay measurement that steps fuel and reports the delay to enter as AutoTune's lambda delay
 - Resilient ECU sync with partial failure handling and status bar indicator

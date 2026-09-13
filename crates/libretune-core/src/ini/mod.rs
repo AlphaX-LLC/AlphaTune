@@ -201,8 +201,23 @@ pub struct EcuDefinition {
     /// Port editor configurations
     pub port_editors: HashMap<String, PortEditorConfig>,
 
-    /// Reference tables
+    /// Reference tables (sensor calibration spaces), keyed by block name.
     pub reference_tables: HashMap<String, ReferenceTable>,
+
+    /// `[ReferenceTables] tableWriteCommand` — the command template for a
+    /// calibration write, e.g. Speeduino's `"t\$tsCanId%2i%2o%2c%v"`.
+    ///
+    /// Worth keeping verbatim because it is the INI's own statement of the
+    /// wire layout, and it is where the `t` command's surprising byte order
+    /// comes from: `%2i`/`%2o`/`%2c` are TunerStudio's *big-endian* two-byte
+    /// fields, whereas the page commands (`M`, `p`) use little-endian ones.
+    pub table_write_command: Option<String>,
+
+    /// `[ReferenceTables] tableBlockingFactor` — the maximum calibration
+    /// chunk size in bytes (256 on a stock Speeduino, 64 on STM32 or in
+    /// COMMS_COMPAT builds). The INI declares this so clients need not
+    /// hardcode the chunking.
+    pub table_blocking_factor: Option<usize>,
 
     /// FTP browser configurations
     pub ftp_browsers: HashMap<String, FTPBrowserConfig>,
@@ -303,7 +318,9 @@ impl EcuDefinition {
     /// is fully parsed (both `[TableEditor]` and the analyze sections). Safe
     /// to call more than once. Tables not referenced by any analyze config
     /// are left as [`TableRole::Other`] (their default), with a name-based
-    /// heuristic for ignition tables as a fallback.
+    /// heuristic for ignition tables as a fallback. A numbered sibling of a
+    /// referenced table (`veTable2Tbl` of `veTable1Tbl`) inherits its role —
+    /// see [`is_digit_sibling`].
     pub fn infer_table_roles(&mut self) {
         let mut ve_names: Vec<String> = Vec::new();
         let mut afr_target_names: Vec<String> = Vec::new();
@@ -328,11 +345,16 @@ impl EcuDefinition {
             let map_name = table.map_name.as_deref();
 
             // A table matches a candidate name if either its canonical name
-            // or its map_name equals the candidate.
+            // or its map_name equals the candidate — or if it is a numbered
+            // sibling of the candidate, so `veTable2Tbl` rides along with a
+            // config that names only `veTable1Tbl`.
             let matches_any = |names: &[String]| {
-                names
-                    .iter()
-                    .any(|n| n == canonical_name || map_name == Some(n.as_str()))
+                names.iter().any(|n| {
+                    n == canonical_name
+                        || map_name == Some(n.as_str())
+                        || is_digit_sibling(n, canonical_name)
+                        || map_name.is_some_and(|m| is_digit_sibling(n, m))
+                })
             };
 
             if matches_any(&ve_names) {
@@ -592,11 +614,23 @@ impl EcuDefinition {
             }
         }
 
+        /// Which deferred field an expression resolves into.
+        enum Field {
+            Scale,
+            Translate,
+            Min,
+            Max,
+        }
+
         let mut updated = 0;
         for constant in self.constants.values_mut() {
+            let mut min_done = constant.min_expr.is_none();
+            let mut max_done = constant.max_expr.is_none();
             for (source, target) in [
-                (constant.scale_expr.clone(), true),
-                (constant.translate_expr.clone(), false),
+                (constant.scale_expr.clone(), Field::Scale),
+                (constant.translate_expr.clone(), Field::Translate),
+                (constant.min_expr.clone(), Field::Min),
+                (constant.max_expr.clone(), Field::Max),
             ] {
                 let Some(src) = source else { continue };
                 let mut parser = expression::Parser::new(&src);
@@ -608,18 +642,41 @@ impl EcuDefinition {
                 if !v.is_finite() {
                     continue;
                 }
-                if target {
-                    // A zero scale would render every value as 0; treat it as
-                    // an unresolved expression rather than trusting it.
-                    if v != 0.0 && constant.scale != v {
-                        constant.scale = v;
-                        updated += 1;
+                match target {
+                    Field::Scale => {
+                        // A zero scale would render every value as 0; treat it
+                        // as an unresolved expression rather than trusting it.
+                        if v != 0.0 && constant.scale != v {
+                            constant.scale = v;
+                            updated += 1;
+                        }
                     }
-                } else if constant.translate != v {
-                    constant.translate = v;
-                    updated += 1;
+                    Field::Translate => {
+                        if constant.translate != v {
+                            constant.translate = v;
+                            updated += 1;
+                        }
+                    }
+                    Field::Min => {
+                        if constant.min != v {
+                            constant.min = v;
+                            updated += 1;
+                        }
+                        min_done = true;
+                    }
+                    Field::Max => {
+                        if constant.max != v {
+                            constant.max = v;
+                            updated += 1;
+                        }
+                        max_done = true;
+                    }
                 }
             }
+            // Only trust the range for clamping once every declared bound has
+            // actually produced a number. A half-resolved range is the raw-byte
+            // fallback wearing the INI's clothes.
+            constant.range_resolved = min_done && max_done;
         }
         updated
     }
@@ -747,6 +804,8 @@ impl Default for EcuDefinition {
             diagnostic_loggers: Vec::new(),
             port_editors: HashMap::new(),
             reference_tables: HashMap::new(),
+            table_write_command: None,
+            table_blocking_factor: None,
             ftp_browsers: HashMap::new(),
             datalog_views: HashMap::new(),
             key_actions: Vec::new(),
@@ -757,6 +816,39 @@ impl Default for EcuDefinition {
             requires_power_cycle: Vec::new(),
         }
     }
+}
+
+/// Split a table name around its last digit run: `veTable1Tbl` becomes
+/// (`veTable`, `1`, `Tbl`). Returns `None` when the name contains no digits.
+fn split_digit_run(name: &str) -> Option<(String, String, String)> {
+    let digits_end = name.rfind(|c: char| c.is_ascii_digit())? + 1;
+    let digits_start = name[..digits_end]
+        .rfind(|c: char| !c.is_ascii_digit())
+        .map_or(0, |i| i + 1);
+    Some((
+        name[..digits_start].to_string(),
+        name[digits_start..digits_end].to_string(),
+        name[digits_end..].to_string(),
+    ))
+}
+
+/// True when two table names differ only in their digit run — `veTable1Tbl`
+/// and `veTable2Tbl` are siblings; `veTable1Tbl` and `afrTable1Tbl` are not
+/// (different prefixes), nor is `veTableMafTbl` (no number to vary).
+///
+/// `[VeAnalyze]` names exactly one VE table because the analyzer runs one
+/// at a time, but dual-table INIs (Speeduino's second fuel algorithm, MS3
+/// table sets) define a whole numbered family. Without this, every sibling
+/// fell through to [`TableRole::Other`], the fuel-tune guard refused it, and
+/// the AutoTune pickers — which offer only guard-approved tables — stopped
+/// listing the second VE table at all (issue #132).
+fn is_digit_sibling(labeled: &str, candidate: &str) -> bool {
+    let (Some((lp, ld, ls)), Some((cp, cd, cs))) =
+        (split_digit_run(labeled), split_digit_run(candidate))
+    else {
+        return false;
+    };
+    lp == cp && ls == cs && ld != cd
 }
 
 #[cfg(test)]
@@ -953,10 +1045,7 @@ mod tests {
         let field = d
             .components
             .iter()
-            .find_map(|c| match c {
-                DialogComponent::Field { name, .. } if name == "algorithm" => Some(c),
-                _ => None,
-            })
+            .find(|c| matches!(c, DialogComponent::Field { name, .. } if name == "algorithm"))
             .expect("algorithm field must be synthesized when the constant exists");
         match field {
             DialogComponent::Field { label, .. } => {

@@ -11,7 +11,9 @@ import { ArrowLeft, Save, Flame, Undo2, Redo2, AlertTriangle } from 'lucide-reac
 import { GaugeLiveReadout } from '../gauges/GaugeLiveReadout';
 import { TsGaugeConfig } from '../dashboards/dashTypes';
 import { valueToHeatmapColor, textColorForBackground } from '../../utils/heatmapColors';
+import { askNumber } from '../../utils/askNumber';
 import { useChannelValue } from '../../stores/realtimeStore';
+import { useDialogValueSource } from '../dialogs/DialogValueSource';
 import './CurveEditor.css';
 
 /** Simple gauge info from backend INI [GaugeConfigurations] */
@@ -138,6 +140,7 @@ export default function CurveEditor({
   onBack,
   menuLabel,
 }: CurveEditorProps) {
+  const readOnly = !!useDialogValueSource()?.readOnly;
   // Normalize data in case curve data is provided in table-shaped format (xAxis/zValues)
   let data = rawData as CurveData & {
     xAxis?: number[];
@@ -423,6 +426,7 @@ export default function CurveEditor({
 
   // Persist changes to backend
   const persistCurveValues = useCallback(async (xBins: number[], yBins: number[]) => {
+    if (readOnly) return;
     try {
       await invoke('update_curve_data', {
         curveName: data.name,
@@ -433,7 +437,7 @@ export default function CurveEditor({
     } catch (err) {
       console.error('Failed to update curve:', err);
     }
-  }, [data.name, onValuesChange]);
+  }, [data.name, onValuesChange, readOnly]);
 
   const currentSnapshot = useCallback(
     (): CurveBinValues => ({ xBins: [...localXBins], yBins: [...localYBins] }),
@@ -634,45 +638,33 @@ export default function CurveEditor({
   };
 
   const setYAxisMin = () => {
-    const value = prompt('Set Y Axis Minimum:', yAxis.min.toString());
+    const value = askNumber('Set Y Axis Minimum:', yAxis.min);
     if (value !== null) {
-      const num = parseFloat(value);
-      if (!isNaN(num)) {
-        setYAxisOverride(prev => ({ ...prev, min: num, auto: false }));
-      }
+      setYAxisOverride(prev => ({ ...prev, min: value, auto: false }));
     }
     closeContextMenu();
   };
 
   const setYAxisMax = () => {
-    const value = prompt('Set Y Axis Maximum:', yAxis.max.toString());
+    const value = askNumber('Set Y Axis Maximum:', yAxis.max);
     if (value !== null) {
-      const num = parseFloat(value);
-      if (!isNaN(num)) {
-        setYAxisOverride(prev => ({ ...prev, max: num, auto: false }));
-      }
+      setYAxisOverride(prev => ({ ...prev, max: value, auto: false }));
     }
     closeContextMenu();
   };
 
   const setXAxisMin = () => {
-    const value = prompt('Set X Axis Minimum:', xAxis.min.toString());
+    const value = askNumber('Set X Axis Minimum:', xAxis.min);
     if (value !== null) {
-      const num = parseFloat(value);
-      if (!isNaN(num)) {
-        setXAxisOverride(prev => ({ ...prev, min: num, auto: false }));
-      }
+      setXAxisOverride(prev => ({ ...prev, min: value, auto: false }));
     }
     closeContextMenu();
   };
 
   const setXAxisMax = () => {
-    const value = prompt('Set X Axis Maximum:', xAxis.max.toString());
+    const value = askNumber('Set X Axis Maximum:', xAxis.max);
     if (value !== null) {
-      const num = parseFloat(value);
-      if (!isNaN(num)) {
-        setXAxisOverride(prev => ({ ...prev, max: num, auto: false }));
-      }
+      setXAxisOverride(prev => ({ ...prev, max: value, auto: false }));
     }
     closeContextMenu();
   };

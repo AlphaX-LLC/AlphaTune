@@ -186,6 +186,8 @@ function AppContent() {
       .catch(() => {});
   }, [newProjectDialogOpen, connectEcuWizardOpen]);
   const [baseMapDialogOpen, setBaseMapDialogOpen] = useState(false);
+  const [afrCalibrationOpen, setAfrCalibrationOpen] = useState(false);
+  const [tempCalibrationOpen, setTempCalibrationOpen] = useState(false);
 
   // Connection state
   const [status, setStatus] = useState<ConnectionStatus>({
@@ -305,10 +307,7 @@ function AppContent() {
   // Tune mismatch dialog state
   const [tuneMismatchOpen, setTuneMismatchOpen] = useState(false);
   const [tuneMismatchInfo, setTuneMismatchInfo] = useState<TuneMismatchInfo | null>(null);
-  
-  // Tune comparison dialog state
-  const [tuneComparisonOpen, setTuneComparisonOpen] = useState(false);
-  
+
   // Table comparison dialog state
   const [tableComparisonOpen, setTableComparisonOpen] = useState(false);
   
@@ -428,6 +427,24 @@ function AppContent() {
       const statusInterval = setInterval(checkStatus, 1000);
       return () => clearInterval(statusInterval);
     }
+  }, [isTauri]);
+
+  // Keep the online INI listing cache fresh in the background. The TTL is
+  // enforced backend-side (24h — rusEFI/epicEFI publish daily bundles); this
+  // timer just polls `refresh_online_inis_if_stale`, which is a no-op while
+  // the cache is fresh and only hits the network once it has expired. That
+  // keeps the "Search for INI Online" dialog and the connect-wizard auto-match
+  // instant instead of paying a full multi-source scan on open.
+  useEffect(() => {
+    if (!isTauri) return;
+    const ONLINE_INI_REFRESH_CHECK_MS = 30 * 60 * 1000; // 30 min
+    const tick = () => {
+      invoke("refresh_online_inis_if_stale").catch((e) => {
+        console.warn("Background online-INI refresh failed:", e);
+      });
+    };
+    const interval = setInterval(tick, ONLINE_INI_REFRESH_CHECK_MS);
+    return () => clearInterval(interval);
   }, [isTauri]);
 
   // Update window title with project name
@@ -551,6 +568,7 @@ function AppContent() {
              const TOOLS: Record<string, { title: string, icon: string, type: TabContent['type'] }> = {
                "console": { title: "ECU Console", icon: "terminal", type: "console" },
                "datalog": { title: "Data Logging", icon: "datalog", type: "datalog" },
+               "datalog-viewer": { title: "Datalog Viewer", icon: "autotune", type: "datalog-viewer" },
                "autotune": { title: "AutoTune", icon: "autotune", type: "autotune" },
                "tooth-logger": { title: "Tooth Logger", icon: "scope", type: "tooth-logger" },
                "composite-logger": { title: "Composite Logger", icon: "scope", type: "composite-logger" },
@@ -910,19 +928,6 @@ function AppContent() {
         console.warn(`Partial sync: ${result.pages_synced}/${result.total_pages} pages succeeded`);
         result.errors.forEach(err => console.warn("Sync error:", err));
       }
-      
-      // Compare tunes after successful sync
-      // if (result.pages_synced > 0) {
-      //   try {
-      //     const differs = await invoke<boolean>("compare_project_and_ecu_tunes");
-      //     if (differs) {
-      //       setTuneComparisonOpen(true);
-      //     }
-      //   } catch (e) {
-      //     console.error("Failed to compare tunes:", e);
-      //     // Don't block on comparison failure
-      //   }
-      // }
       
       return result;
     } catch (e) {
@@ -1445,6 +1450,14 @@ function AppContent() {
         case "std_separator":
           // Separator - no action needed
           break;
+        case "std_ms2geno2":
+          // "Calibrate AFR Sensor" — Speeduino O2 calibration space
+          setAfrCalibrationOpen(true);
+          break;
+        case "std_ms2gentherm":
+          // "Calibrate Temperature Sensors" — CLT/IAT thermistor curves
+          setTempCalibrationOpen(true);
+          break;
         default:
           console.log("Unknown std target:", target);
           // Try to open as a dialog as fallback
@@ -1552,17 +1565,21 @@ function AppContent() {
 
   // Listen for the agent pop-out window's "dock back" signal: re-show the
   // docked side panel. (Mirrors the tab:dock handling in useTabPopout.)
+  // `agent:ask` (the table editors' "Ask AI" button) also opens the panel;
+  // the panel itself listens for the payload to pre-fill context.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
+    let unlistenAsk: (() => void) | undefined;
     (async () => {
       try {
         const { listen } = await import('@tauri-apps/api/event');
         unlisten = await listen('agent:dock', () => setAgentPanelVisible(true));
+        unlistenAsk = await listen('agent:ask', () => setAgentPanelVisible(true));
       } catch {
         // non-fatal
       }
     })();
-    return () => { unlisten?.(); };
+    return () => { unlisten?.(); unlistenAsk?.(); };
   }, []);
 
   // Toolbar items
@@ -1845,9 +1862,10 @@ function AppContent() {
         baseMapDialogOpen={baseMapDialogOpen}
         setBaseMapDialogOpen={setBaseMapDialogOpen}
         handleBaseMapApply={handleBaseMapApply}
-        tuneComparisonOpen={tuneComparisonOpen}
-        setTuneComparisonOpen={setTuneComparisonOpen}
-        checkStatus={checkStatus}
+        afrCalibrationOpen={afrCalibrationOpen}
+        setAfrCalibrationOpen={setAfrCalibrationOpen}
+        tempCalibrationOpen={tempCalibrationOpen}
+        setTempCalibrationOpen={setTempCalibrationOpen}
         tableComparisonOpen={tableComparisonOpen}
         setTableComparisonOpen={setTableComparisonOpen}
         tuneFileDiffOpen={tuneFileDiffOpen}

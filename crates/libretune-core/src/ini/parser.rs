@@ -12,12 +12,13 @@ use super::{
     output_channels::parse_output_channel_line,
     tables::{CurveDefinition, TableDefinition},
     types::{
-        AnalysisFilter, CommandButtonCloseAction, CommandPart, ControllerCommand, DatalogEntry,
-        DatalogView, DialogComponent, DialogDefinition, EcuType, FTPBrowserConfig, FilterOperator,
+        AnalysisFilter, CalibrationGenerator, CalibrationSolution, CalibrationTableIdentifier,
+        CommandButtonCloseAction, CommandPart, ControllerCommand, DatalogEntry, DatalogView,
+        DialogComponent, DialogDefinition, EcuType, FTPBrowserConfig, FilterOperator,
         FrontPageConfig, FrontPageIndicator, GammaEConfig, HelpTopic, IndicatorDefinition,
         IndicatorPanel, KeyAction, LoggerDefinition, MaintainConstantValue, Menu, MenuItem,
         PortEditorConfig, ReadoutDefinition, ReadoutPanel, ReferenceTable, SettingGroup,
-        SettingOption, Shape, VeAnalyzeConfig, WueAnalyzeConfig,
+        SettingOption, Shape, ThermistorOption, VeAnalyzeConfig, WueAnalyzeConfig,
     },
     EcuDefinition, IniError,
 };
@@ -34,6 +35,14 @@ struct ParserState {
     current_readout_panel: Option<String>,
     current_curve: Option<String>,
     current_help: Option<String>,
+    current_reference_table: Option<String>,
+    /// Name of the `settingGroup` most recently opened in `[SettingGroups]`,
+    /// so its `settingOption` lines attach to it.
+    current_setting_group: Option<String>,
+    /// `tableLimits` rows seen in the current `referenceTable` block; applied
+    /// to its identifiers when the block closes (they may appear either side
+    /// of the `tableIdentifier` line they annotate).
+    pending_reference_limits: Vec<(u8, f64, f64, f64)>,
 }
 
 /// Context for include resolution
@@ -162,6 +171,9 @@ fn parse_ini_internal(content: &str, ctx: &mut IncludeContext) -> Result<EcuDefi
         current_readout_panel: None,
         current_curve: None,
         current_help: None,
+        current_reference_table: None,
+        current_setting_group: None,
+        pending_reference_limits: Vec::new(),
     };
 
     // Preprocessor state - now shared via ctx.defined_symbols
@@ -191,19 +203,29 @@ fn parse_ini_internal(content: &str, ctx: &mut IncludeContext) -> Result<EcuDefi
             continue;
         }
 
-        // Handle preprocessor directives (always processed regardless of condition)
+        // Handle preprocessor directives.
+        //
+        // `#set`/`#unset` only take effect in a live branch, exactly like
+        // `#define` and `#include` below. Running them unconditionally let a
+        // symbol defined inside a dead `#if` arm leak into the live one, so an
+        // INI that guards a definition behind `#if SOME_BUILD` still picked up
+        // that build's symbols.
         if let Some(stripped) = line.strip_prefix("#set ") {
-            let symbol = stripped.trim().to_string();
-            tracing::debug!("preprocessor: #set {}", symbol);
-            ctx.defined_symbols.insert(symbol);
+            if condition_stack.iter().all(|&c| c) {
+                let symbol = stripped.trim().to_string();
+                tracing::debug!("preprocessor: #set {}", symbol);
+                ctx.defined_symbols.insert(symbol);
+            }
             i += 1;
             continue;
         }
 
         if let Some(stripped) = line.strip_prefix("#unset ") {
-            let symbol = stripped.trim();
-            tracing::debug!("preprocessor: #unset {}", symbol);
-            ctx.defined_symbols.remove(symbol);
+            if condition_stack.iter().all(|&c| c) {
+                let symbol = stripped.trim();
+                tracing::debug!("preprocessor: #unset {}", symbol);
+                ctx.defined_symbols.remove(symbol);
+            }
             i += 1;
             continue;
         }
@@ -381,7 +403,12 @@ fn parse_ini_internal(content: &str, ctx: &mut IncludeContext) -> Result<EcuDefi
                 "outputchannels" => parse_output_channel_entry(&mut definition, key, value),
                 "burstmode" => parse_burst_mode_entry(&mut definition, key, value),
                 "gaugeconfigurations" => parse_gauge_entry(&mut definition, key, value),
-                "settinggroups" => parse_setting_group_entry(&mut definition, key, value),
+                "settinggroups" => parse_setting_group_entry(
+                    &mut definition,
+                    key,
+                    value,
+                    &mut state.current_setting_group,
+                ),
                 "pcvariables" => parse_pc_variable_entry(&mut definition, key, value),
                 "datalog" => parse_datalog_entry(&mut definition, key, value),
                 "defaults" => parse_defaults_entry(&mut definition, key, value),
@@ -406,7 +433,13 @@ fn parse_ini_internal(content: &str, ctx: &mut IncludeContext) -> Result<EcuDefi
                     parse_logger_definition_entry(&mut definition, key, value)
                 }
                 "porteditor" => parse_port_editor_entry(&mut definition, key, value),
-                "referencetables" => parse_reference_table_entry(&mut definition, key, value),
+                "referencetables" => parse_reference_table_entry(
+                    &mut definition,
+                    key,
+                    value,
+                    &mut state.current_reference_table,
+                    &mut state.pending_reference_limits,
+                ),
                 "ftpbrowser" => parse_ftp_browser_entry(&mut definition, key, value),
                 "datalogviews" => parse_datalog_view_entry(&mut definition, key, value),
                 "keyactions" => parse_key_action_entry(&mut definition, key, value),
@@ -448,6 +481,13 @@ fn parse_ini_internal(content: &str, ctx: &mut IncludeContext) -> Result<EcuDefi
 
         i += 1;
     }
+
+    // The last `referenceTable` block has no successor to close it.
+    apply_pending_reference_limits(
+        &mut definition,
+        &state.current_reference_table,
+        &mut state.pending_reference_limits,
+    );
 
     // Post-process: Apply variable substitution to commands that may have been parsed
     // before [PcVariables] section was encountered (e.g., queryCommand in [MegaTune])
@@ -1051,6 +1091,10 @@ fn parse_constants_entry(
         "pageidentifier" => {
             // Parse page identifiers like "\x00\x00", "\x00\x01"
             // Also handles $tsCanId substitution
+            def.protocol.page_identifiers_raw = split_ini_line(value)
+                .into_iter()
+                .map(|s| s.trim().trim_matches('"').to_string())
+                .collect();
             def.protocol.page_identifiers = parse_page_identifiers(value, &def.pc_variables);
             return;
         }
@@ -1361,7 +1405,12 @@ fn parse_gauge_entry(def: &mut EcuDefinition, key: &str, value: &str) {
 }
 
 /// Parse [SettingGroups] section entries
-fn parse_setting_group_entry(def: &mut EcuDefinition, key: &str, value: &str) {
+fn parse_setting_group_entry(
+    def: &mut EcuDefinition,
+    key: &str,
+    value: &str,
+    current_group: &mut Option<String>,
+) {
     if key.eq_ignore_ascii_case("settinggroup") {
         // Format: settingGroup = refName, "Display Name"
         let parts: Vec<&str> = value.split(',').map(|s| s.trim()).collect();
@@ -1372,20 +1421,31 @@ fn parse_setting_group_entry(def: &mut EcuDefinition, key: &str, value: &str) {
                 options: Vec::new(),
             };
             def.setting_groups.insert(parts[0].to_string(), group);
+            *current_group = Some(parts[0].to_string());
         }
     } else if key.eq_ignore_ascii_case("settingoption") {
         // Format: settingOption = value, "Display Label"
-        // These apply to the last setting group
+        // These belong to the settingGroup line above them.
+        //
+        // This used to push onto `setting_groups.iter_mut().last()`, but
+        // `setting_groups` is a `HashMap` whose iteration order is seeded per
+        // instance, so every option landed in an arbitrary group.
         let parts: Vec<&str> = value.split(',').map(|s| s.trim()).collect();
         if parts.len() >= 2 {
             let option = SettingOption {
                 value: parts[0].to_string(),
                 label: parts[1].trim_matches('"').to_string(),
             };
-            // Add to last group - for simplicity, we'll store in a temp structure
-            // In a full implementation, we'd track the current group
-            if let Some((_name, group)) = def.setting_groups.iter_mut().last() {
+            if let Some(group) = current_group
+                .as_ref()
+                .and_then(|name| def.setting_groups.get_mut(name))
+            {
                 group.options.push(option);
+            } else {
+                tracing::warn!(
+                    "ini: settingOption '{}' before any settingGroup - dropped",
+                    option.value
+                );
             }
         }
     }
@@ -1418,9 +1478,30 @@ fn parse_pc_variable_entry(def: &mut EcuDefinition, key: &str, value: &str) {
         || type_str == "U16"
         || type_str == "S16"
     {
-        // Default to index 0
-        def.pc_variables.insert(key.to_string(), 0);
+        def.pc_variables.insert(
+            clean_key.to_string(),
+            resolve_pc_variable_byte(def, clean_key),
+        );
     }
+}
+
+/// Byte value a `$varName` reference resolves to.
+///
+/// This used to be a hard-coded `0`, so a board configured with a non-zero
+/// `tsCanId` had every `pageIdentifier` / `pageReadCommand` frame addressed to
+/// CAN id 0. The chain mirrors what the UI shows for the same variable
+/// (`commands/tune_io.rs`): the INI's declared default first, then the
+/// constant's declared minimum.
+fn resolve_pc_variable_byte(def: &EcuDefinition, name: &str) -> u8 {
+    def.default_values
+        .get(name)
+        .map(|v| v.clamp(0.0, u8::MAX as f64) as u8)
+        .or_else(|| {
+            def.constants
+                .get(name)
+                .map(|c| c.min.clamp(0.0, u8::MAX as f64) as u8)
+        })
+        .unwrap_or(0)
 }
 
 /// Parse [Defaults] section entries
@@ -1500,26 +1581,55 @@ fn substitute_variables(
     result
 }
 
-/// Parse [Datalog] section entries
+/// Parse a `[Datalog]` entry.
+///
+/// The columns are `Channel, Label, Type, Format[, {condition}]`, as the INI's
+/// own header comment states:
+///
+/// ```text
+/// ;       Channel          Label               Type    Format
+/// entry = rpm,             "RPM",              int,    "%d"
+/// entry = stagingActive,   "Fuel Staging",     int,    "onOff", { stagingEnabled }
+/// ```
+///
+/// This used to read `parts[2]` - the type - as the format, and `parts[3]` -
+/// the format - as an enabled flag, which is never the string "0" and so was
+/// always true. The condition was dropped entirely.
+///
+/// `split_ini_line` rather than `split(',')`: a condition expression can
+/// contain commas, and the naive split shatters it.
 fn parse_datalog_entry(def: &mut EcuDefinition, _key: &str, value: &str) {
-    // Format: entry = channel, "Label", "%.1f", 1
-    let parts: Vec<&str> = value.split(',').map(|s| s.trim()).collect();
-    if !parts.is_empty() {
-        let entry = DatalogEntry {
-            channel: parts[0].trim_matches('"').to_string(),
-            label: parts
-                .get(1)
-                .map(|s| s.trim_matches('"').to_string())
-                .unwrap_or_default(),
-            format: parts
-                .get(2)
-                .map(|s| s.trim_matches('"').to_string())
-                .unwrap_or_else(|| "%.2f".to_string()),
-            enabled: parts.get(3).map(|s| *s != "0").unwrap_or(true),
-        };
-        def.datalog_entries.push(entry);
+    let parts = crate::ini::split_ini_line(value);
+    if parts.is_empty() {
+        return;
     }
+    let field = |i: usize| -> Option<String> {
+        parts
+            .get(i)
+            .map(|s| s.trim().trim_matches('"').to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let entry = DatalogEntry {
+        channel: parts[0].trim().trim_matches('"').to_string(),
+        label: field(1).unwrap_or_default(),
+        data_type: field(2).unwrap_or_else(|| "float".to_string()),
+        format: field(3).unwrap_or_else(|| "%.2f".to_string()),
+        condition: field(4).and_then(|s| {
+            s.strip_prefix('{')
+                .and_then(|s| s.strip_suffix('}'))
+                .map(|s| s.trim().to_string())
+        }),
+        // The INI has no disabled-by-default form; every declared entry is one
+        // the ECU offers. A condition, where present, decides at runtime.
+        enabled: true,
+    };
+    def.datalog_entries.push(entry);
 }
+
+/// Highest `gaugeN` index `[FrontPage]` may declare. The format documents
+/// `gauge1..gauge8`; the extra headroom covers INIs that go a little wider
+/// without letting a malformed suffix size the allocation.
+const MAX_FRONTPAGE_GAUGES: usize = 64;
 
 /// Parse [FrontPage] section entries
 /// Handles gauge1-gauge8 references and indicator definitions
@@ -1538,13 +1648,22 @@ fn parse_frontpage_entry(def: &mut EcuDefinition, key: &str, value: &str) {
             .or_else(|| key.strip_prefix("Gauge"))
         {
             if let Ok(num) = num_str.parse::<usize>() {
+                // The suffix comes straight from arbitrary INI text, so cap it
+                // before growing the vector - `gauge4000000000` used to try to
+                // allocate four billion empty strings.
+                if num == 0 || num > MAX_FRONTPAGE_GAUGES {
+                    tracing::warn!(
+                        "ini: [FrontPage] {} out of range (1..={}) - ignored",
+                        key,
+                        MAX_FRONTPAGE_GAUGES
+                    );
+                    return;
+                }
                 // Ensure vector is large enough
                 while frontpage.gauges.len() < num {
                     frontpage.gauges.push(String::new());
                 }
-                if num > 0 && num <= frontpage.gauges.len() {
-                    frontpage.gauges[num - 1] = value.trim().to_string();
-                }
+                frontpage.gauges[num - 1] = value.trim().to_string();
             }
         }
     }
@@ -1830,6 +1949,16 @@ fn post_process_variable_substitution(def: &mut EcuDefinition) {
         return;
     }
 
+    // Re-resolve every PC variable now that the whole file has been read.
+    // `[PcVariables]` is parsed before `[Defaults]` in some INIs, so the value
+    // recorded at declaration time may predate the `defaultValue` line that
+    // sets it.
+    let names: Vec<String> = def.pc_variables.keys().cloned().collect();
+    for name in names {
+        let resolved = resolve_pc_variable_byte(def, &name);
+        def.pc_variables.insert(name, resolved);
+    }
+
     // Substitute in query_command
     def.query_command = substitute_variables(&def.query_command, &def.pc_variables);
     def.protocol.query_command =
@@ -1867,12 +1996,27 @@ fn post_process_variable_substitution(def: &mut EcuDefinition) {
         }
     }
 
-    // Re-process page identifiers
-    // This is trickier because page_identifiers are Vec<Vec<u8>>, not strings
-    // We need to check if any identifier bytes look like they might be unsubstituted
-    // For simplicity, if pc_variables exist and we have commands with '$', we should
-    // store the original command strings and re-parse. But since we've already parsed,
-    // we'll trust the initial parse worked for [Constants] section (which comes after [PcVariables])
+    // Re-process page identifiers from the source text.
+    //
+    // `page_identifiers` is `Vec<Vec<u8>>`, so the `$tsCanId` token is already
+    // gone by the time we get here - re-substituting the bytes is impossible.
+    // `page_identifiers_raw` keeps the INI's own strings precisely so this pass
+    // can redo the work with the resolved variables. Without it a board with a
+    // non-zero `tsCanId` addressed every page read/write frame to CAN id 0,
+    // since `[Constants]` is written before `[PcVariables]`.
+    if def
+        .protocol
+        .page_identifiers_raw
+        .iter()
+        .any(|s| s.contains('$'))
+    {
+        def.protocol.page_identifiers = def
+            .protocol
+            .page_identifiers_raw
+            .iter()
+            .map(|s| parse_escape_sequence(&substitute_variables(s, &pc_vars)))
+            .collect();
+    }
 
     // Handle och_get_command
     if let Some(ref cmd) = def.protocol.och_get_command {
@@ -2936,35 +3080,236 @@ fn parse_port_editor_entry(def: &mut EcuDefinition, key: &str, value: &str) {
     }
 }
 
-/// Parse a [ReferenceTables] section entry
-/// Format: ref_name = "Label", table_name [, {enable_condition}]
-fn parse_reference_table_entry(def: &mut EcuDefinition, key: &str, value: &str) {
-    let parts = split_ini_line(value);
-    if parts.len() >= 2 {
-        let name = key.to_string();
-        let label = parts[0].trim_matches('"').to_string();
-        let table_name = parts[1].trim().to_string();
+/// Strip surrounding double quotes from an INI field, leaving inner content
+/// (including deliberate whitespace, as in the blank `solution = " "` row).
+fn unquote(s: &str) -> String {
+    let t = s.trim();
+    t.strip_prefix('"')
+        .and_then(|r| r.strip_suffix('"'))
+        .unwrap_or(t)
+        .to_string()
+}
 
-        // Optional enable condition (last part in braces)
-        let enable_condition = parts
-            .iter()
-            .skip(2)
-            .find(|p| {
-                let trimmed = p.trim();
-                trimmed.starts_with('{') && trimmed.ends_with('}')
-            })
-            .map(|p| p.trim().trim_matches(|c| c == '{' || c == '}').to_string());
+/// Parse a `[ReferenceTables]` section.
+///
+/// This is a *block* section, not a flat key/value one — the earlier
+/// implementation treated every line as its own `name = "Label", table`
+/// record, which turned each sub-property (`adcCount`, `thermOption`,
+/// `solution`, …) into a bogus reference table of its own and dropped the
+/// actual calibration metadata on the floor. The real grammar is:
+///
+/// ```ini
+/// referenceTable  = std_ms2geno2, "Calibrate AFR Table..."
+///   topicHelp     = "https://..."
+///   tableIdentifier = 002, "AFR Table"
+///   tableLimits   = 000, -40, 350, 180
+///   adcCount      = 1024
+///   bytesPerAdc   = 1
+///   scale         = 10
+///   tableGenerator = linearGenerator, "Custom Linear WB", "Volts", "AFR", 1, 4, 9.7, 18.7
+///   thermOption   = "GM", 2490, -40, 100700, 30, 2238, 99, 177
+///   solutionsLabel = "EGO Sensor"
+///   solution      = "14Point7", { 10.0001 + (adcValue * 0.0097752) }
+///   solution      = "Custom Linear WB", linearGenerator
+/// ```
+///
+/// `tableLimits` lines may precede or follow the `tableIdentifier` they
+/// annotate, so they are stashed and applied when the block closes.
+fn parse_reference_table_entry(
+    def: &mut EcuDefinition,
+    key: &str,
+    value: &str,
+    current: &mut Option<String>,
+    pending_limits: &mut Vec<(u8, f64, f64, f64)>,
+) {
+    if key.eq_ignore_ascii_case("referenceTable") {
+        // A new block starts: flush limits collected for the previous one.
+        apply_pending_reference_limits(def, current, pending_limits);
 
+        let parts = split_ini_line(value);
+        if parts.is_empty() || parts[0].is_empty() {
+            return;
+        }
+        let name = parts[0].trim().to_string();
+        let label = parts.get(1).map(|s| unquote(s)).unwrap_or_default();
+        *current = Some(name.clone());
         def.reference_tables.insert(
             name.clone(),
             ReferenceTable {
                 name,
                 label,
-                table_name,
-                enable_condition,
+                topic_help: None,
+                identifiers: Vec::new(),
+                // Speeduino always declares these; the defaults just keep a
+                // malformed block from producing a zero-length table.
+                adc_count: 0,
+                bytes_per_adc: 1,
+                scale: 1.0,
+                generators: Vec::new(),
+                therm_options: Vec::new(),
+                solutions_label: None,
+                solutions: Vec::new(),
             },
         );
+        return;
     }
+
+    // Section-level properties; these precede the first block.
+    if key.eq_ignore_ascii_case("tableWriteCommand") {
+        def.table_write_command = Some(unquote(value));
+        return;
+    }
+    if key.eq_ignore_ascii_case("tableBlockingFactor") {
+        if let Ok(n) = value.trim().parse::<usize>() {
+            def.table_blocking_factor = Some(n);
+        }
+        return;
+    }
+
+    // `tableLimits` is recorded even before its identifier exists.
+    if key.eq_ignore_ascii_case("tableLimits") {
+        let parts = split_ini_line(value);
+        if parts.len() >= 4 {
+            if let (Ok(id), Ok(min), Ok(max), Ok(default)) = (
+                parts[0].trim().parse::<u8>(),
+                parts[1].trim().parse::<f64>(),
+                parts[2].trim().parse::<f64>(),
+                parts[3].trim().parse::<f64>(),
+            ) {
+                pending_limits.push((id, min, max, default));
+            }
+        }
+        return;
+    }
+
+    let Some(name) = current.clone() else { return };
+    let Some(table) = def.reference_tables.get_mut(&name) else {
+        return;
+    };
+
+    match key.to_ascii_lowercase().as_str() {
+        "topichelp" => table.topic_help = Some(unquote(value)),
+        "tableidentifier" => {
+            // One line may declare several: `000, "CLT", 001, "IAT"`.
+            let parts = split_ini_line(value);
+            for pair in parts.chunks(2) {
+                let Ok(id) = pair[0].trim().parse::<u8>() else {
+                    continue;
+                };
+                table.identifiers.push(CalibrationTableIdentifier {
+                    id,
+                    label: pair.get(1).map(|s| unquote(s)).unwrap_or_default(),
+                    limits: None,
+                });
+            }
+        }
+        "adccount" => {
+            if let Ok(n) = value.trim().parse::<usize>() {
+                table.adc_count = n;
+            }
+        }
+        "bytesperadc" => {
+            if let Ok(n) = value.trim().parse::<u8>() {
+                table.bytes_per_adc = n;
+            }
+        }
+        "scale" => {
+            if let Ok(n) = value.trim().parse::<f64>() {
+                table.scale = n;
+            }
+        }
+        "solutionslabel" => table.solutions_label = Some(unquote(value)),
+        "tablegenerator" => {
+            let parts = split_ini_line(value);
+            if parts.len() >= 2 {
+                let nums: Vec<f64> = parts
+                    .iter()
+                    .skip(4)
+                    .filter_map(|p| p.trim().parse::<f64>().ok())
+                    .collect();
+                table.generators.push(CalibrationGenerator {
+                    kind: parts[0].trim().to_string(),
+                    label: unquote(&parts[1]),
+                    x_units: parts.get(2).map(|s| unquote(s)),
+                    y_units: parts.get(3).map(|s| unquote(s)),
+                    bounds: if nums.len() >= 4 {
+                        Some((nums[0], nums[1], nums[2], nums[3]))
+                    } else {
+                        None
+                    },
+                });
+            }
+        }
+        "thermoption" => {
+            // name, biasResistor, t1, r1, t2, r2, t3, r3
+            let parts = split_ini_line(value);
+            if parts.len() >= 8 {
+                let nums: Option<Vec<f64>> = parts[1..8]
+                    .iter()
+                    .map(|p| p.trim().parse::<f64>().ok())
+                    .collect();
+                if let Some(n) = nums {
+                    table.therm_options.push(ThermistorOption {
+                        name: unquote(&parts[0]),
+                        bias_resistor: n[0],
+                        points: [(n[1], n[2]), (n[3], n[4]), (n[5], n[6])],
+                    });
+                }
+            }
+        }
+        "solution" => {
+            let parts = split_ini_line(value);
+            if parts.len() >= 2 {
+                let label = unquote(&parts[0]);
+                let body = parts[1].trim();
+                let solution =
+                    if let Some(expr) = body.strip_prefix('{').and_then(|r| r.strip_suffix('}')) {
+                        CalibrationSolution::Expression {
+                            expression: expr.trim().to_string(),
+                        }
+                    } else {
+                        CalibrationSolution::Generator {
+                            generator: body.to_string(),
+                        }
+                    };
+                // The stock INI's leading `solution = " ", { }` is a spacer
+                // row for the dropdown; it would generate an all-zero table
+                // if a user ever picked it, so drop it here rather than
+                // making every consumer special-case it.
+                let is_blank_spacer = matches!(
+                    &solution,
+                    CalibrationSolution::Expression { expression } if expression.is_empty()
+                );
+                if !is_blank_spacer {
+                    table.solutions.push((label, solution));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Attach stashed `tableLimits` rows to the identifiers of the block that is
+/// closing (or, at end of section, the last one seen).
+fn apply_pending_reference_limits(
+    def: &mut EcuDefinition,
+    current: &Option<String>,
+    pending: &mut Vec<(u8, f64, f64, f64)>,
+) {
+    if pending.is_empty() {
+        return;
+    }
+    if let Some(table) = current
+        .as_ref()
+        .and_then(|n| def.reference_tables.get_mut(n))
+    {
+        for (id, min, max, default) in pending.iter() {
+            for ident in table.identifiers.iter_mut().filter(|i| i.id == *id) {
+                ident.limits = Some((*min, *max, *default));
+            }
+        }
+    }
+    pending.clear();
 }
 
 /// Parse a [FTPBrowser] section entry
@@ -3216,11 +3561,22 @@ fn parse_analysis_filter(value: &str) -> Option<AnalysisFilter> {
         let channel = parts[2].trim().to_string();
         let operator = FilterOperator::from_str(parts[3].trim()).unwrap_or(FilterOperator::Equal);
         let default_value = parts[4].trim().parse().unwrap_or(0.0);
-        let user_adjustable = if parts.len() > 5 {
-            parts[5].trim().to_lowercase() == "true"
-        } else {
-            false
-        };
+        // The documented form is six fields, but the real one is seven: a blank
+        // slot sits between the default value and the flag.
+        //
+        //   filter = minCltFilter, "Minimum CLT", coolant, <, 71, , true
+        //
+        // Reading a fixed parts[5] therefore found the blank and every filter
+        // in the shipping INI parsed as not user-adjustable. The test fixture
+        // used the six-field form, so it agreed with the bug. Scan for the
+        // first field that actually has something in it instead, which handles
+        // both shapes.
+        let user_adjustable = parts
+            .get(5..)
+            .unwrap_or(&[])
+            .iter()
+            .find(|s| !s.trim().is_empty())
+            .is_some_and(|s| parse_ini_bool(s));
 
         return Some(AnalysisFilter {
             name,
@@ -3465,6 +3821,47 @@ veAnalyzeMap = veTable1Tbl, afrTable1Tbl, afr, egoCorrection
         };
         assert_eq!(role("veTable1Tbl"), crate::ini::TableRole::Ve);
         assert_eq!(role("afrTable1Tbl"), crate::ini::TableRole::AfrTarget);
+        assert_eq!(role("sparkTbl"), crate::ini::TableRole::Ignition);
+    }
+
+    /// Dual-table INIs define a numbered family (`veTable1Tbl`,
+    /// `veTable2Tbl`, …) but `[VeAnalyze]` names only the first, since the
+    /// analyzer runs one table at a time. The siblings used to fall through
+    /// to `Other`, so the fuel-tune guard refused them and the AutoTune
+    /// pickers no longer offered the second VE table (issue #132).
+    #[test]
+    fn numbered_siblings_inherit_the_labeled_role() {
+        let ini = "[TableEditor]
+table = veTable1Tbl, veTable1, \"VE Table 1\", 2
+table = veTable2Tbl, veTable2, \"VE Table 2\", 2
+table = afrTable1Tbl, afrTable1, \"AFR Table 1\", 2
+table = afrTable2Tbl, afrTable2, \"AFR Table 2\", 2
+table = veTableMafTbl, veTableMaf, \"MAF trim\", 2
+table = sparkTbl, spark, \"Spark Table\", 2
+[VeAnalyze]
+veAnalyzeMap = veTable1Tbl, afrTable1Tbl, afr, egoCorrection
+";
+        let def = parse_ini(ini).expect("parses");
+        let role = |n: &str| {
+            def.tables
+                .values()
+                .find(|t| t.name == n)
+                .map(|t| t.role)
+                .unwrap_or(crate::ini::TableRole::Other)
+        };
+        assert_eq!(role("veTable1Tbl"), crate::ini::TableRole::Ve);
+        assert_eq!(
+            role("veTable2Tbl"),
+            crate::ini::TableRole::Ve,
+            "numbered sibling of the labeled VE table"
+        );
+        assert_eq!(role("afrTable1Tbl"), crate::ini::TableRole::AfrTarget);
+        assert_eq!(role("afrTable2Tbl"), crate::ini::TableRole::AfrTarget);
+        assert_eq!(
+            role("veTableMafTbl"),
+            crate::ini::TableRole::Other,
+            "no number to vary, and the INI does not label it"
+        );
         assert_eq!(role("sparkTbl"), crate::ini::TableRole::Ignition);
     }
 
@@ -4017,6 +4414,13 @@ table = veTable1, veTableMap, "VE Table"
         assert!(table.is_resizable());
     }
 
+    /// `[AxB]` is column-first, the order TunerStudio uses and the order the
+    /// `[{cols}x{rows}]` arm of `parse_shape_field` already used. rusEFI's
+    /// `demo.ini` is unambiguous: `cltIdleCorrTable = array, U08, 10378, [8x3]`
+    /// has an eight-entry `xBins` and a three-entry `yBins`, and
+    /// `scriptTable4 = [10x8]` a ten-entry `xBins` and an eight-entry `yBins`.
+    /// This test used to assert the opposite (row-first) reading, which only
+    /// went unnoticed because every checked-in fixture array is square.
     #[test]
     fn test_table_size_from_2d_map() {
         // Test that x_size/y_size can be inferred from the 2D map constant
@@ -4038,8 +4442,8 @@ table = veTable1, veTableMap, "VE Table"
         let table = def.tables.get("veTable1").unwrap();
 
         // When x_bins and y_bins are not specified, infer from the 2D map
-        assert_eq!(table.x_size, 12, "x_size should be 12 (cols from 8x12)");
-        assert_eq!(table.y_size, 8, "y_size should be 8 (rows from 8x12)");
+        assert_eq!(table.x_size, 8, "x_size should be 8 (cols from [8x12])");
+        assert_eq!(table.y_size, 12, "y_size should be 12 (rows from [8x12])");
     }
 
     #[test]
@@ -4170,6 +4574,156 @@ indicator = { (tps > tpsflood) && (rpm < crankRPM) }, "FLOOD OFF", "FLOOD CLEAR"
         assert_eq!(
             strip_comment("someField = 42 ; trailing note").trim(),
             "someField = 42"
+        );
+    }
+
+    /// `#set` and `#unset` used to run before the branch-suppression check, so
+    /// a symbol defined inside a dead `#if` arm leaked into the live one.
+    /// `#define` and `#include` already gate on `condition_stack`.
+    #[test]
+    #[serial(default_symbols)]
+    fn set_and_unset_are_ignored_inside_a_false_branch() {
+        set_default_symbols(Vec::<String>::new());
+
+        let ini = concat!(
+            "[Constants]\n",
+            "page = 1\n",
+            "#if NEVER_DEFINED\n",
+            "#set LEAKED\n",
+            "#endif\n",
+            "#if LEAKED\n",
+            "leaked = scalar, U08, 0, \"x\", 1, 0, 0, 255, 0\n",
+            "#else\n",
+            "clean = scalar, U08, 0, \"y\", 1, 0, 0, 255, 0\n",
+            "#endif\n",
+        );
+
+        let def = parse_ini(ini).expect("parses");
+        assert!(
+            !def.constants.contains_key("leaked"),
+            "#set inside a false #if leaked into the live branch"
+        );
+        assert!(def.constants.contains_key("clean"));
+    }
+
+    /// `#unset` in a dead branch must not clear a live symbol either.
+    #[test]
+    #[serial(default_symbols)]
+    fn unset_inside_a_false_branch_does_not_clear_a_live_symbol() {
+        set_default_symbols(Vec::<String>::new());
+
+        let ini = concat!(
+            "[Constants]\n",
+            "page = 1\n",
+            "#set KEEPME\n",
+            "#if NEVER_DEFINED\n",
+            "#unset KEEPME\n",
+            "#endif\n",
+            "#if KEEPME\n",
+            "kept = scalar, U08, 0, \"x\", 1, 0, 0, 255, 0\n",
+            "#endif\n",
+        );
+
+        let def = parse_ini(ini).expect("parses");
+        assert!(
+            def.constants.contains_key("kept"),
+            "#unset inside a false #if cleared a live symbol"
+        );
+    }
+
+    /// `settingOption` lines belong to the `settingGroup` above them.
+    /// `setting_groups` is a `HashMap`, so `.iter_mut().last()` picked an
+    /// arbitrary group - Rust seeds hash order per map instance.
+    #[test]
+    #[serial(default_symbols)]
+    fn setting_options_attach_to_the_group_that_precedes_them() {
+        set_default_symbols(Vec::<String>::new());
+
+        let mut ini = String::from("[SettingGroups]\n");
+        for i in 0..8 {
+            ini.push_str(&format!("settingGroup = grp{i}, \"Group {i}\"\n"));
+            ini.push_str(&format!("settingOption = opt{i}, \"Option {i}\"\n"));
+        }
+
+        let def = parse_ini(&ini).expect("parses");
+        assert_eq!(def.setting_groups.len(), 8);
+        for i in 0..8 {
+            let group = def
+                .setting_groups
+                .get(&format!("grp{i}"))
+                .unwrap_or_else(|| panic!("grp{i} missing"));
+            assert_eq!(
+                group
+                    .options
+                    .iter()
+                    .map(|o| o.value.as_str())
+                    .collect::<Vec<_>>(),
+                vec![format!("opt{i}").as_str()],
+                "grp{i} got the wrong options: {:?}",
+                group.options
+            );
+        }
+    }
+
+    /// `$tsCanId` used to resolve to byte 0 unconditionally, which misaddresses
+    /// every page-read/write frame on a board with a non-zero CAN id.
+    /// `[Constants]` is written before `[PcVariables]` in every real INI, so
+    /// the identifiers have to be re-resolved once the variable is known.
+    #[test]
+    #[serial(default_symbols)]
+    fn can_id_substitution_uses_the_declared_default_not_zero() {
+        set_default_symbols(Vec::<String>::new());
+
+        let ini = concat!(
+            "[Constants]\n",
+            "pageIdentifier = \"\\x00$tsCanId\"\n",
+            "pageReadCommand = \"r$tsCanId%2o%2c\"\n",
+            "[PcVariables]\n",
+            "tsCanId = scalar, U08, \"\", 1, 0, 0, 15, 0\n",
+            "[Defaults]\n",
+            "defaultValue = tsCanId, 3\n",
+        );
+
+        let def = parse_ini(ini).expect("parses");
+        assert_eq!(
+            def.pc_variables.get("tsCanId"),
+            Some(&3u8),
+            "pc_variables still hard-codes 0"
+        );
+        assert_eq!(
+            def.protocol.page_identifiers.first().map(Vec::as_slice),
+            Some([0u8, 3u8].as_slice()),
+            "page identifier not re-resolved after [PcVariables]"
+        );
+        assert_eq!(
+            def.protocol.page_read_commands.first().map(String::as_str),
+            Some("r\u{3}%2o%2c")
+        );
+    }
+
+    /// `gaugeN` grows a `Vec` to `N`. The documented range is `gauge1..gauge8`,
+    /// so a malformed `gauge4000000000` used to allocate four billion strings.
+    #[test]
+    #[serial(default_symbols)]
+    fn frontpage_gauge_indices_are_capped() {
+        set_default_symbols(Vec::<String>::new());
+
+        let ini = concat!(
+            "[FrontPage]\n",
+            "gauge1 = accelGauge\n",
+            "gauge4000000000 = bogusGauge\n",
+        );
+
+        let def = parse_ini(ini).expect("parses");
+        let frontpage = def.frontpage.expect("frontpage");
+        assert!(
+            frontpage.gauges.len() <= 64,
+            "gauge vector grew to {}",
+            frontpage.gauges.len()
+        );
+        assert_eq!(
+            frontpage.gauges.first().map(String::as_str),
+            Some("accelGauge")
         );
     }
 }
@@ -4471,12 +5025,17 @@ ego_max_lambda = scalar, U08, lastOffset, "Lambda", 0.068, 0, 0.5, 1.7, 3
 #[cfg(test)]
 mod tested_symbol_tests {
     use super::*;
+    use serial_test::serial;
 
     /// A definition records which symbols were *asked about*, separately from
     /// which were active. Without that distinction the app cannot tell "this
     /// INI has no temperature choice to make" from "the choice defaulted", and
     /// would prompt on files that never mention units.
+    // Same process-wide DEFAULT_SYMBOLS seed as the two tests already in
+    // this group. Left out of it, this raced with them and flipped the seed
+    // between set_default_symbols and parse_ini.
     #[test]
+    #[serial(default_symbols)]
     fn a_definition_records_the_symbols_it_tested() {
         set_default_symbols(Vec::<String>::new());
         let ini = "\
@@ -4501,7 +5060,11 @@ mod tested_symbol_tests {
         );
     }
 
+    // Same process-wide DEFAULT_SYMBOLS seed as the two tests already in
+    // this group. Left out of it, this raced with them and flipped the seed
+    // between set_default_symbols and parse_ini.
     #[test]
+    #[serial(default_symbols)]
     fn an_ini_that_never_asks_records_nothing() {
         set_default_symbols(Vec::<String>::new());
         let ini = "\
@@ -4520,7 +5083,11 @@ mod tested_symbol_tests {
 
     /// The arm taken must not change what was recorded as tested: the question
     /// was asked either way.
+    // Same process-wide DEFAULT_SYMBOLS seed as the two tests already in
+    // this group. Left out of it, this raced with them and flipped the seed
+    // between set_default_symbols and parse_ini.
     #[test]
+    #[serial(default_symbols)]
     fn the_symbol_is_recorded_even_when_defined() {
         set_default_symbols(vec!["CELSIUS".to_string()]);
         let ini = "\
@@ -4536,5 +5103,112 @@ mod tested_symbol_tests {
         set_default_symbols(Vec::<String>::new());
         assert!(def.tests_symbol("CELSIUS"));
         assert!(def.symbol_is_active("CELSIUS"));
+    }
+}
+
+#[cfg(test)]
+mod datalog_entry_tests {
+    use super::*;
+
+    fn parse(line: &str) -> DatalogEntry {
+        let mut def = EcuDefinition::default();
+        parse_datalog_entry(&mut def, "entry", line);
+        def.datalog_entries.pop().expect("one entry")
+    }
+
+    /// Columns are Channel, Label, Type, Format - per the INI's own header
+    /// comment. The type used to be read as the format, and the format as an
+    /// enabled flag that was never the string "0".
+    #[test]
+    fn the_type_and_format_columns_are_not_swapped() {
+        let e = parse(r#"rpm, "RPM", int, "%d""#);
+        assert_eq!(e.channel, "rpm");
+        assert_eq!(e.label, "RPM");
+        assert_eq!(e.data_type, "int");
+        assert_eq!(e.format, "%d");
+        assert!(e.condition.is_none());
+
+        let e = parse(r#"time, "Time", float, "%.3f""#);
+        assert_eq!(e.data_type, "float");
+        assert_eq!(e.format, "%.3f");
+    }
+
+    /// 62 of the 112 entries in the Speeduino 202501 INI carry a condition.
+    #[test]
+    fn a_declared_condition_is_kept() {
+        let e = parse(r#"stagingActive, "Fuel Staging", int, "onOff", { stagingEnabled }"#);
+        assert_eq!(e.channel, "stagingActive");
+        assert_eq!(e.format, "onOff");
+        assert_eq!(e.condition.as_deref(), Some("stagingEnabled"));
+    }
+
+    /// A condition can contain commas, which is why this uses split_ini_line
+    /// rather than split(','). The naive split shattered the expression and
+    /// left the tail as extra fields.
+    #[test]
+    fn a_condition_containing_commas_survives() {
+        let e = parse(
+            r#"boostDuty, "Boost Duty", int, "%d", { bitStringValue(boostLabels, boostType) }"#,
+        );
+        assert_eq!(e.channel, "boostDuty");
+        assert_eq!(e.format, "%d");
+        assert_eq!(
+            e.condition.as_deref(),
+            Some("bitStringValue(boostLabels, boostType)")
+        );
+    }
+
+    /// A short line must still yield a usable entry rather than a panic.
+    #[test]
+    fn a_two_field_entry_falls_back_sensibly() {
+        let e = parse(r#"afr, "AFR""#);
+        assert_eq!(e.channel, "afr");
+        assert_eq!(e.label, "AFR");
+        assert_eq!(e.data_type, "float");
+        assert_eq!(e.format, "%.2f");
+    }
+}
+
+#[cfg(test)]
+mod analysis_filter_tests {
+    use super::*;
+
+    fn parse(line: &str) -> AnalysisFilter {
+        parse_analysis_filter(line).expect("parses")
+    }
+
+    /// The shape the shipping Speeduino INI actually uses: seven fields, with a
+    /// blank between the default value and the flag. A fixed parts[5] read the
+    /// blank, so every filter came out not user-adjustable.
+    #[test]
+    fn the_real_seven_field_form_finds_the_flag() {
+        let f = parse(r#"minCltFilter, "Minimum CLT", coolant, <, 71, , true"#);
+        assert_eq!(f.name, "minCltFilter");
+        assert_eq!(f.channel, "coolant");
+        assert_eq!(f.default_value, 71.0);
+        assert!(f.user_adjustable, "the flag is at index 6, not 5");
+    }
+
+    /// The six-field form the INI's own comment documents must still work.
+    #[test]
+    fn the_documented_six_field_form_still_works() {
+        let f = parse(r#"minRPMFilter, "Minimum RPM", RPMValue, <, 500, true"#);
+        assert!(f.user_adjustable);
+    }
+
+    /// A filter genuinely declared false stays false either way round.
+    #[test]
+    fn a_false_flag_is_honoured_in_both_shapes() {
+        assert!(!parse(r#"accelFilter, "Accel Flag", engine, &, 16, , false"#).user_adjustable);
+        assert!(!parse(r#"accelFilter, "Accel Flag", engine, &, 16, false"#).user_adjustable);
+    }
+
+    /// parse_ini_bool accepts the other spellings an INI may use, and strips a
+    /// trailing comment.
+    #[test]
+    fn the_other_truthy_spellings_are_accepted() {
+        assert!(parse(r#"f, "F", coolant, <, 1, , 1"#).user_adjustable);
+        assert!(parse(r#"f, "F", coolant, <, 1, , yes"#).user_adjustable);
+        assert!(parse(r#"f, "F", coolant, <, 1, , true ; adjustable"#).user_adjustable);
     }
 }

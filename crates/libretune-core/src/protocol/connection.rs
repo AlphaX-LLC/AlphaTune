@@ -7,6 +7,7 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
+use super::calibration::{self, CalibrationTable};
 use super::stream::{CommunicationChannel, SerialChannel, TcpChannel};
 use super::{
     commands::{BurnParams, ReadMemoryParams, WriteMemoryParams},
@@ -96,20 +97,27 @@ fn parse_command_string(s: &str) -> Vec<u8> {
 /// Detection strategy (in priority order):
 ///   1. payload.len() == expected_data_len + 1 AND payload[0] == 0  → status byte present, strip it
 ///   2. payload.len() == expected_data_len                           → no status byte, use as-is
-///   3. payload[0] == 0                                              → assume status byte, strip it
-///   4. otherwise                                                    → use full payload (best-effort)
-fn strip_status_byte(payload: &[u8], expected_data_len: usize, label: &str) -> Vec<u8> {
-    if payload.is_empty() {
-        return Vec::new();
-    }
+///   3. neither, and a length was declared                           → error
+///   4. no declared length                                           → best-effort (strip a leading 0)
+///
+/// Case 3 used to guess: strip on a leading `0x00`, otherwise return the whole
+/// payload. Either guess shifts every channel offset by a byte, and the caller
+/// cannot tell — `parse` returns plausible numbers for the wrong bytes while
+/// the UI still reports Connected. A buffer of the wrong length is not
+/// recoverable here, so it is reported instead.
+fn strip_status_byte(
+    payload: &[u8],
+    expected_data_len: usize,
+    label: &str,
+) -> Result<Vec<u8>, ProtocolError> {
     if expected_data_len > 0 {
         if payload.len() == expected_data_len + 1 && payload[0] == 0 {
             // Status byte present and indicates success
-            return payload[1..].to_vec();
+            return Ok(payload[1..].to_vec());
         }
         if payload.len() == expected_data_len {
             // No status byte — firmware sent raw data directly
-            return payload.to_vec();
+            return Ok(payload.to_vec());
         }
         if payload.len() == expected_data_len + 1 && payload[0] != 0 {
             let code = super::ResponseCode::from_byte(payload[0]);
@@ -119,22 +127,74 @@ fn strip_status_byte(payload: &[u8], expected_data_len: usize, label: &str) -> V
                 payload[0],
                 code.message()
             );
-            return payload[1..].to_vec();
+            return Ok(payload[1..].to_vec());
         }
-    }
-    // Fallback: use old behaviour (strip if starts with 0x00, else keep all)
-    if payload[0] == 0 {
-        payload[1..].to_vec()
-    } else {
-        // Don't error — just return the full payload; channel offsets will be relative to byte 0
-        tracing::warn!(
-            "{} response: unexpected first byte 0x{:02x} (expected_len={}), using full payload",
+        return Err(ProtocolError::ProtocolError(format!(
+            "{} response: {} bytes, expected {} (or {} with a status byte) — \
+             channel offsets cannot be trusted",
             label,
-            payload[0],
-            expected_data_len
-        );
-        payload.to_vec()
+            payload.len(),
+            expected_data_len,
+            expected_data_len + 1
+        )));
     }
+
+    // No declared length (INI omits ochBlockSize): nothing to validate
+    // against, so keep the original best-effort behaviour.
+    if payload.is_empty() {
+        return Ok(Vec::new());
+    }
+    if payload[0] == 0 {
+        Ok(payload[1..].to_vec())
+    } else {
+        tracing::warn!(
+            "{} response: unexpected first byte 0x{:02x} (no declared length), using full payload",
+            label,
+            payload[0]
+        );
+        Ok(payload.to_vec())
+    }
+}
+
+/// Extract an ECU signature from a handshake reply payload.
+///
+/// Returns `None` when the frame cannot be a signature, so the caller falls
+/// through to the next envelope order or the legacy path instead of latching
+/// the modern protocol on. `send_packet` returns `Ok` for *any* frame whose
+/// CRC decodes and never inspects the response code, so without this an
+/// `Underrun` reply (`00 01 | 80 | crc32`) became the signature `"\u{80}"`
+/// and the whole fallback chain was skipped.
+fn signature_from_payload(payload: &[u8]) -> Option<String> {
+    let first = *payload.first()?;
+    if super::ResponseCode::from_byte(first).is_error() {
+        tracing::debug!(
+            "handshake: reply carries ECU error status 0x{:02x}, not a signature",
+            first
+        );
+        return None;
+    }
+    // Per msEnvelope_1.0 a success reply leads with 0x00; some firmware omits it.
+    let bytes = if first == 0 { &payload[1..] } else { payload };
+    let signature = String::from_utf8_lossy(bytes).trim().to_string();
+    if signature.is_empty() {
+        None
+    } else {
+        Some(signature)
+    }
+}
+
+/// Resolve a TCP target to a socket address so the connect can be given a
+/// deadline — `TcpStream::connect` takes a host string and has no timeout,
+/// `TcpStream::connect_timeout` needs a resolved [`std::net::SocketAddr`].
+fn resolve_tcp_addr(host: &str, port: u16) -> Result<std::net::SocketAddr, ProtocolError> {
+    use std::net::ToSocketAddrs;
+    (host, port)
+        .to_socket_addrs()
+        .map_err(|e| ProtocolError::ConnectionFailed(format!("cannot resolve {host}:{port}: {e}")))?
+        .next()
+        .ok_or_else(|| {
+            ProtocolError::ConnectionFailed(format!("no address found for {host}:{port}"))
+        })
 }
 
 /// Inspect a modern-protocol write response for an ECU-reported error status.
@@ -319,8 +379,11 @@ pub struct ConnectionConfig {
     /// Auto-burn the previous page before any write that targets a different page (spec §6.2).
     /// Prevents partial-flash corruption on power loss. Default `true`.
     pub auto_burn_on_page_change: bool,
-    /// Auto-burn when a settings dialog closes (spec §6.2).
-    /// Frontend signals dialog-close via `flush_pending_burn`. Default `true`.
+    /// Auto-burn when a settings dialog closes (spec §6.2). Default `true`.
+    ///
+    /// Nothing acts on this yet: the dialog-close flush it used to drive burned
+    /// only the last-written page, while `send_burn_command` walks every dirty
+    /// page and is already wired to the Burn button.
     pub auto_burn_on_close_dialog: bool,
 }
 
@@ -635,6 +698,12 @@ impl Connection {
             return Err(ProtocolError::AlreadyConnected);
         }
 
+        // Clear any cancellation left raised by a previous disconnect. It is
+        // cleared here rather than at the end of `disconnect()` so the read
+        // that disconnect is trying to interrupt — which runs after it
+        // returns — can still observe it (Issue #71).
+        self.cancel.store(false, Ordering::Relaxed);
+
         self.state = ConnectionState::Connecting;
 
         // Open communication channel
@@ -649,10 +718,17 @@ impl Connection {
             ConnectionType::Tcp => {
                 let host = self.config.tcp_host.as_deref().unwrap_or("localhost");
                 let port = self.config.tcp_port.unwrap_or(29001);
-                let addr = format!("{}:{}", host, port);
-                tracing::info!("Connecting to ECU via TCP: {}", addr);
-                let stream = TcpStream::connect(&addr)
-                    .map_err(|e| ProtocolError::ConnectionFailed(e.to_string()))?;
+                tracing::info!("Connecting to ECU via TCP: {}:{}", host, port);
+                // A bare `TcpStream::connect` has no deadline: an unreachable
+                // host parks this thread in the OS SYN timeout (~75 s) while
+                // the caller has long since given up, and the connection it
+                // eventually produces is dropped unregistered.
+                let addr = resolve_tcp_addr(host, port)?;
+                let stream = TcpStream::connect_timeout(
+                    &addr,
+                    Duration::from_millis(self.config.timeout_ms),
+                )
+                .map_err(|e| ProtocolError::ConnectionFailed(e.to_string()))?;
                 stream.set_nodelay(true).ok();
                 Box::new(TcpChannel::new(stream))
             }
@@ -676,9 +752,34 @@ impl Connection {
         // Small additional delay after clearing
         std::thread::sleep(Duration::from_millis(20));
 
+        self.finish_connect(channel)
+    }
+
+    /// Connect over a channel that is already open.
+    ///
+    /// Demo mode uses this to reach the in-process simulator through the very
+    /// same handshake, page and realtime paths as real hardware, so the demo
+    /// exercises the protocol rather than side-stepping it. Skips the
+    /// port-open settling delay, which exists only for physical bootloaders.
+    pub fn connect_with_channel(
+        &mut self,
+        channel: Box<dyn CommunicationChannel>,
+    ) -> Result<(), ProtocolError> {
+        if self.state == ConnectionState::Connected {
+            return Err(ProtocolError::AlreadyConnected);
+        }
+        self.state = ConnectionState::Connecting;
+        self.finish_connect(channel)
+    }
+
+    /// Adopt `channel` and handshake over it. Shared tail of [`Self::connect`]
+    /// and [`Self::connect_with_channel`].
+    fn finish_connect(
+        &mut self,
+        channel: Box<dyn CommunicationChannel>,
+    ) -> Result<(), ProtocolError> {
         self.channel = Some(channel);
 
-        // Perform handshake
         match self.handshake() {
             Ok(signature) => {
                 self.signature = Some(signature);
@@ -699,13 +800,14 @@ impl Connection {
     /// in another thread (e.g. the realtime stream task) aborts its current
     /// read promptly instead of waiting for the full timeout (Issue #71).
     pub fn disconnect(&mut self) {
-        // Signal in-flight blocking reads to abort.
+        // Signal in-flight blocking reads to abort. The flag stays raised: the
+        // read this is meant to interrupt is running on another thread and
+        // polls the flag *after* this returns, so clearing it here made the
+        // whole mechanism inert. `connect()` clears it instead.
         self.cancel.store(true, Ordering::Relaxed);
         self.channel = None;
         self.signature = None;
         self.state = ConnectionState::Disconnected;
-        // Reset the flag so a reconnect starts clean.
-        self.cancel.store(false, Ordering::Relaxed);
     }
 
     /// Perform handshake and get ECU signature
@@ -776,23 +878,23 @@ impl Connection {
                 }
                 let packet = Packet::new(cmd_bytes.clone());
                 if let Ok(response_packet) = self.send_packet(packet) {
+                    // A decodable frame is not yet an answer: the ECU may have
+                    // replied with an error code, which must fall through to
+                    // the flipped order and then to legacy rather than latch
+                    // the modern protocol on.
+                    if let Some(signature) = signature_from_payload(&response_packet.payload) {
+                        tracing::debug!(
+                            "handshake: CRC protocol succeeded (envelope order {:?}), signature = {:?}",
+                            order,
+                            signature
+                        );
+                        self.use_modern_protocol = true;
+                        return Ok(signature);
+                    }
                     tracing::debug!(
-                        "handshake: CRC protocol succeeded (envelope order {:?})",
+                        "handshake: CRC reply (envelope order {:?}) was not a signature",
                         order
                     );
-                    self.use_modern_protocol = true;
-
-                    // Handle status byte: response may start with 0x00 (success)
-                    let payload = &response_packet.payload;
-                    let signature_bytes = if !payload.is_empty() && payload[0] == 0 {
-                        &payload[1..]
-                    } else {
-                        payload.as_slice()
-                    };
-
-                    let signature = String::from_utf8_lossy(signature_bytes).trim().to_string();
-                    tracing::debug!("handshake: CRC success, signature = {:?}", signature);
-                    return Ok(signature);
                 }
             }
             // Neither order worked — restore the declared order for any later
@@ -834,22 +936,15 @@ impl Connection {
 
                     let packet = Packet::new(cmd_bytes);
                     if let Ok(response_packet) = self.send_packet(packet) {
-                        tracing::debug!("handshake: CRC fallback succeeded");
-                        self.use_modern_protocol = true;
-
-                        let payload = &response_packet.payload;
-                        let signature_bytes = if !payload.is_empty() && payload[0] == 0 {
-                            &payload[1..]
-                        } else {
-                            payload.as_slice()
-                        };
-
-                        let signature = String::from_utf8_lossy(signature_bytes).trim().to_string();
-                        tracing::debug!(
-                            "handshake: CRC fallback success, signature = {:?}",
-                            signature
-                        );
-                        return Ok(signature);
+                        if let Some(signature) = signature_from_payload(&response_packet.payload) {
+                            tracing::debug!(
+                                "handshake: CRC fallback success, signature = {:?}",
+                                signature
+                            );
+                            self.use_modern_protocol = true;
+                            return Ok(signature);
+                        }
+                        tracing::debug!("handshake: CRC fallback reply was not a signature");
                     }
                 }
 
@@ -1175,28 +1270,40 @@ impl Connection {
 
         // Send packet and wait for transmission
         let bytes = packet.to_bytes_ordered(self.envelope_order);
+        // Trace the actual bytes (capped) so a lost capture can be reconstructed
+        // from the session log — the framed path only counted bytes before, so
+        // tooth/composite payloads left no trace. Legacy path already does this.
+        tracing::trace!(
+            "send_packet: tx {} bytes: {:02x?}",
+            bytes.len(),
+            &bytes[..bytes.len().min(64)]
+        );
         // Use write_and_wait which avoids the blocking tcdrain issue
         self.tx_bytes = self.tx_bytes.saturating_add(bytes.len() as u64);
         self.tx_packets = self.tx_packets.saturating_add(1);
         write_and_wait(channel, &bytes, baud_rate, min_wait)
             .map_err(|e| ProtocolError::SerialError(e.to_string()))?;
 
-        // Helper to read exact bytes with timeout
+        // Helper to read exact bytes by a deadline
         // Uses bytes_to_read() polling to avoid blocking read() calls on Linux
-        fn read_exact_timeout(
+        //
+        // Takes a deadline rather than a duration so the header read and the
+        // payload read of one response share a single budget. Each starting
+        // its own `Instant::now()` let a single command block for twice the
+        // configured timeout with the connection lock held.
+        fn read_exact_by_deadline(
             channel: &mut Box<dyn CommunicationChannel>,
             buf: &mut [u8],
-            timeout: Duration,
+            deadline: Instant,
             poll_ms: u64,
             cancel: &AtomicBool,
         ) -> Result<(), ProtocolError> {
-            let start = Instant::now();
             let mut offset = 0;
 
             while offset < buf.len() {
-                if start.elapsed() > timeout {
+                if Instant::now() >= deadline {
                     tracing::warn!(
-                        "read_exact_timeout: timed out after reading {} of {} bytes",
+                        "read_exact_by_deadline: timed out after reading {} of {} bytes",
                         offset,
                         buf.len()
                     );
@@ -1205,7 +1312,7 @@ impl Connection {
 
                 // Cancellation check (Issue #71): abort promptly if disconnect() was called.
                 if cancel.load(Ordering::Relaxed) {
-                    tracing::debug!("read_exact_timeout: cancelled by disconnect");
+                    tracing::debug!("read_exact_by_deadline: cancelled by disconnect");
                     return Err(ProtocolError::ConnectionClosed);
                 }
 
@@ -1225,7 +1332,7 @@ impl Connection {
                 let to_read = std::cmp::min(available, buf.len() - offset);
                 match channel.read(&mut buf[offset..offset + to_read]) {
                     Ok(0) => {
-                        tracing::warn!("read_exact_timeout: EOF after {} bytes", offset);
+                        tracing::warn!("read_exact_by_deadline: EOF after {} bytes", offset);
                         return Err(ProtocolError::Timeout);
                     }
                     Ok(n) => {
@@ -1238,7 +1345,7 @@ impl Connection {
                         continue;
                     }
                     Err(e) => {
-                        tracing::warn!("read_exact_timeout: error: {}", e);
+                        tracing::warn!("read_exact_by_deadline: error: {}", e);
                         return Err(ProtocolError::SerialError(e.to_string()));
                     }
                 }
@@ -1246,9 +1353,13 @@ impl Connection {
             Ok(())
         }
 
+        // One deadline for the whole response: header and payload share it.
+        let deadline = Instant::now() + timeout;
+
         // Read response header (2 bytes for length)
         let mut header = [0u8; 2];
-        if let Err(e) = read_exact_timeout(channel, &mut header, timeout, poll_interval_ms, &cancel)
+        if let Err(e) =
+            read_exact_by_deadline(channel, &mut header, deadline, poll_interval_ms, &cancel)
         {
             // Drain any buffered bytes first (uses channel borrow), then reset timing
             let _ = channel.clear_input_buffer();
@@ -1272,10 +1383,10 @@ impl Connection {
 
         // Read payload + CRC
         let mut payload_and_crc = vec![0u8; length + 4];
-        if let Err(e) = read_exact_timeout(
+        if let Err(e) = read_exact_by_deadline(
             channel,
             &mut payload_and_crc,
-            timeout,
+            deadline,
             poll_interval_ms,
             &cancel,
         ) {
@@ -1302,6 +1413,13 @@ impl Connection {
         // Track received bytes/packets for metrics display
         self.rx_bytes = self.rx_bytes.saturating_add(full_packet.len() as u64);
         self.rx_packets = self.rx_packets.saturating_add(1);
+        // Trace the raw response (capped) before CRC parsing, so it survives in
+        // the log even when CRC validation subsequently fails.
+        tracing::trace!(
+            "send_packet: rx {} bytes: {:02x?}",
+            full_packet.len(),
+            &full_packet[..full_packet.len().min(64)]
+        );
 
         // If CRC parsing fails, the full packet was already consumed from the TCP
         // stream (exact bytes read = 2 + length + 4), so the stream IS aligned.
@@ -1527,7 +1645,7 @@ impl Connection {
                     let packet = Packet::new(cmd_bytes);
                     let response = self.send_packet(packet)?;
                     let payload = &response.payload;
-                    Ok(strip_status_byte(payload, expected_len, "Burst"))
+                    strip_status_byte(payload, expected_len, "Burst")
                 } else {
                     let cmd_byte = cmd.as_bytes().first().copied().unwrap_or(b'A');
                     // This is the hot path — it repeats for every realtime
@@ -1599,7 +1717,7 @@ impl Connection {
                     let packet = Packet::new(cmd_bytes);
                     let response = self.send_packet(packet)?;
                     let payload = &response.payload;
-                    Ok(strip_status_byte(payload, expected_och_len, "OCH"))
+                    strip_status_byte(payload, expected_och_len, "OCH")
                 } else {
                     // For legacy protocol, usually single byte command
                     // If cmd_bytes > 1, send all bytes (rare case for legacy but possible)
@@ -1662,7 +1780,7 @@ impl Connection {
             params.length,
         )?;
 
-        if self.use_modern_protocol {
+        let data = if self.use_modern_protocol {
             // Modern protocol: wrap in CRC packet
             let packet = Packet::new(cmd);
             let response = self.send_packet(packet)?;
@@ -1681,15 +1799,34 @@ impl Connection {
                 )));
             }
 
-            Ok(payload[1..].to_vec())
+            payload[1..].to_vec()
         } else {
             // Legacy protocol: the reply length is exactly the requested
             // count, so let the read return as soon as it has arrived instead
             // of waiting out the inter-character timeout — the read-back
             // verify does one of these per written chunk, under the
             // connection lock, while the realtime poll waits.
-            self.send_raw_command_expecting(&cmd, Some(params.length as usize))
+            self.send_raw_command_expecting(&cmd, Some(params.length as usize))?
+        };
+
+        // A short reply must never reach the caller. `read_page` appends each
+        // chunk and advances its cursor by the *requested* size, so a truncated
+        // chunk silently shifts every byte after it — the page is stored and
+        // cached as if it were whole. The legacy read returns whatever arrived
+        // before the line fell quiet, and the modern read trusts the frame's
+        // own length field, so neither can spot this on its own. This is the
+        // same guard the write-side read-back already applies.
+        if data.len() < params.length as usize {
+            return Err(ProtocolError::ProtocolError(format!(
+                "short read on page {} offset {}: got {} of {} bytes",
+                params.page,
+                params.offset,
+                data.len(),
+                params.length
+            )));
         }
+
+        Ok(data)
     }
 
     /// Read a full page from ECU, respecting blocking factor
@@ -1872,7 +2009,90 @@ impl Connection {
             // would only double the cost of every bulk page write.
         }
 
+        // Confirm the ECU holds what was just sent. A bulk page write had no
+        // verification of any kind: write_memory is fire-and-forget on legacy,
+        // and write_memory_verified deliberately returns early on the modern
+        // protocol because each frame is acknowledged - but a frame ack says
+        // the bytes arrived, not that the page assembled into what was meant.
+        if let Err(e) = self.verify_page_crc(page, data) {
+            match e {
+                ProtocolError::PageCrcMismatch { .. } => return Err(e),
+                // No declared command, or the ECU would not answer: the write
+                // itself succeeded, so warn rather than failing it. Reporting a
+                // completed write as failed would be its own kind of wrong.
+                other => tracing::warn!(
+                    "write_page: page {} could not be CRC-verified: {}",
+                    page,
+                    other
+                ),
+            }
+        }
+
         Ok(())
+    }
+
+    /// Ask the ECU for a page's CRC32 and compare it with `expected`.
+    ///
+    /// The INI declares the command per page (`crc32CheckCommand = "d%2i"` on
+    /// Speeduino) and the firmware implements it, returning a return code
+    /// followed by a big-endian CRC32 of the page as the ECU currently holds
+    /// it. Nothing called it: `build_crc_command` had no callers anywhere in
+    /// the tree, so a bulk write went out entirely unchecked.
+    ///
+    /// One three-byte command per page against re-reading the page in full -
+    /// 2,592 bytes across fifteen pages on this ECU.
+    ///
+    /// Verified against a Speeduino 202501: the value it returns is a standard
+    /// reflected CRC-32 of exactly the bytes `read_page` gives back, matching
+    /// on every page tested.
+    pub fn verify_page_crc(&mut self, page: u8, expected: &[u8]) -> Result<(), ProtocolError> {
+        let Some(format) = self
+            .protocol_settings
+            .as_ref()
+            .and_then(|p| p.crc32_check_commands.get(page as usize).cloned())
+            .filter(|f| !f.is_empty())
+        else {
+            return Err(ProtocolError::ProtocolError(format!(
+                "no crc32CheckCommand declared for page {page}"
+            )));
+        };
+
+        // Take the identifier the same way the read and write paths do rather
+        // than deriving it. `get_page_identifier` decodes the INI's declared
+        // bytes little-endian and `build_command` re-encodes them the same way,
+        // so the two inversions cancel and the bytes leave in the order the
+        // firmware expects. Computing `page + 1` here instead produced
+        // `[64, 01, 00]` where the ECU wanted `[64, 00, 01]`, and it answered
+        // by not answering at all.
+        let page_id = self.get_page_identifier(page);
+        let cmd =
+            self.command_builder
+                .build_crc_command(&format, page_id, 0, expected.len() as u16)?;
+
+        self.clear_rx_buffer();
+        let reply = self.send_raw_bytes_with_response(&cmd, self.get_effective_timeout())?;
+        if reply.len() < 4 {
+            return Err(ProtocolError::ProtocolError(format!(
+                "page {page} CRC reply was {} bytes, expected at least 4",
+                reply.len()
+            )));
+        }
+        // Big-endian, like every other multi-byte value this firmware writes.
+        let reported = u32::from_be_bytes([reply[0], reply[1], reply[2], reply[3]]);
+
+        let mut hasher = crc32fast::Hasher::new();
+        hasher.update(expected);
+        let local = hasher.finalize();
+
+        if reported == local {
+            Ok(())
+        } else {
+            Err(ProtocolError::PageCrcMismatch {
+                page,
+                expected: local,
+                actual: reported,
+            })
+        }
     }
 
     /// Write memory to ECU using INI-defined command format.
@@ -2140,20 +2360,6 @@ impl Connection {
         Ok(())
     }
 
-    /// Flush any pending auto-burn (called by the UI when a settings dialog closes,
-    /// per spec §6.2 `autoBurnOnCloseDialog`). Burns the most recently written page
-    /// if `auto_burn_on_close_dialog` is enabled and a write is pending.
-    pub fn flush_pending_burn(&mut self) -> Result<(), ProtocolError> {
-        if !self.config.auto_burn_on_close_dialog {
-            return Ok(());
-        }
-        if let Some(page) = self.last_written_page {
-            tracing::info!("auto-burn: dialog close, burning page {}", page);
-            self.burn(BurnParams { page, can_id: 0 })?;
-        }
-        Ok(())
-    }
-
     /// Convenience method to burn all pages to flash
     /// Burn every page that has been written since it was last burned.
     ///
@@ -2194,6 +2400,212 @@ impl Connection {
         self.dirty_pages.iter().copied().collect()
     }
 
+    /// Write one Speeduino temperature calibration curve (CLT or IAT).
+    ///
+    /// `temps_c` are the sensor temperatures (°C) at the 32 ADC bins the
+    /// firmware assigns — sample your sensor curve at
+    /// [`calibration::temperature_calibration_bins`]`(self.is_modern_protocol())`.
+    ///
+    /// See the [`calibration`] module docs for the verified wire format.
+    pub fn write_temperature_calibration(
+        &mut self,
+        table: CalibrationTable,
+        temps_c: &[f64; calibration::TEMP_CALIBRATION_POINTS],
+    ) -> Result<(), ProtocolError> {
+        if table == CalibrationTable::O2 {
+            return Err(ProtocolError::ProtocolError(
+                "O2 table takes AFR data; use write_o2_calibration".to_string(),
+            ));
+        }
+        let wire = calibration::encode_temperature_calibration(temps_c);
+        self.write_calibration_wire(table, &wire)
+    }
+
+    /// Write the Speeduino O2/AFR sensor calibration curve.
+    ///
+    /// `afr` holds the AFR reading for each of the 1024 10-bit ADC counts
+    /// (0 V .. 5 V). Values are stored as AFR × 10 in one byte, so the
+    /// usable range is 0.0–25.5 AFR.
+    pub fn write_o2_calibration(
+        &mut self,
+        afr: &[f64; calibration::O2_CALIBRATION_WIRE_BYTES],
+    ) -> Result<(), ProtocolError> {
+        let wire = calibration::encode_o2_calibration(afr);
+        self.write_calibration_wire(CalibrationTable::O2, &wire)
+    }
+
+    /// Read the CRC32 the ECU stored for a calibration page (`k` command).
+    ///
+    /// Modern protocol only — the legacy command set has no calibration CRC
+    /// (or any calibration read-back at all), so legacy writes are
+    /// necessarily unverified, exactly as they are in TunerStudio.
+    pub fn read_calibration_crc(&mut self, table: CalibrationTable) -> Result<u32, ProtocolError> {
+        if !self.use_modern_protocol {
+            return Err(ProtocolError::ProtocolError(
+                "calibration CRC ('k') requires the CRC protocol; the legacy \
+                 command set has no calibration read-back"
+                    .to_string(),
+            ));
+        }
+        let payload = vec![b'k', 0x00, table.id()];
+        let response = self.send_packet(Packet::new(payload))?;
+        let data = &response.payload;
+        if data.len() < 5 || data[0] != 0 {
+            return Err(ProtocolError::ProtocolError(format!(
+                "calibration CRC read failed, response: {:02x?}",
+                data
+            )));
+        }
+        // Firmware sends reverse_bytes(crc) → big-endian on the wire.
+        Ok(u32::from_be_bytes([data[1], data[2], data[3], data[4]]))
+    }
+
+    /// Send pre-encoded calibration bytes to the ECU over whichever protocol
+    /// path is active, and verify where the protocol allows it.
+    fn write_calibration_wire(
+        &mut self,
+        table: CalibrationTable,
+        wire: &[u8],
+    ) -> Result<(), ProtocolError> {
+        // The `t` calibration command is Speeduino-specific (verified against
+        // firmware tag 202501). Refuse on ECUs known to speak something else
+        // rather than corrupt their command stream.
+        match self.ecu_type {
+            EcuType::Speeduino | EcuType::Unknown => {}
+            other => {
+                return Err(ProtocolError::ProtocolError(format!(
+                    "sensor calibration write is only implemented for \
+                     Speeduino (connected ECU type: {:?})",
+                    other
+                )));
+            }
+        }
+
+        let expected_len = match table {
+            CalibrationTable::O2 => calibration::O2_CALIBRATION_WIRE_BYTES,
+            _ => calibration::TEMP_CALIBRATION_WIRE_BYTES,
+        };
+        if wire.len() != expected_len {
+            return Err(ProtocolError::ProtocolError(format!(
+                "calibration table {:?} takes {} bytes, got {}",
+                table,
+                expected_len,
+                wire.len()
+            )));
+        }
+
+        if self.use_modern_protocol {
+            self.write_calibration_modern(table, wire)?;
+            // The modern path can verify: compare the ECU's stored CRC with
+            // the CRC of exactly the bytes we sent.
+            let expected = calibration::calibration_crc32(wire);
+            let stored = self.read_calibration_crc(table)?;
+            if stored != expected {
+                return Err(ProtocolError::ProtocolError(format!(
+                    "calibration verify failed for {:?}: ECU stored CRC \
+                     {:08x}, expected {:08x}",
+                    table, stored, expected
+                )));
+            }
+            Ok(())
+        } else {
+            self.write_calibration_legacy(table, wire)
+        }
+    }
+
+    /// Legacy path: `'t'`, table id, raw data stream. No ACK exists, so the
+    /// only failure modes visible here are serial-layer errors.
+    fn write_calibration_legacy(
+        &mut self,
+        table: CalibrationTable,
+        wire: &[u8],
+    ) -> Result<(), ProtocolError> {
+        tracing::info!(
+            "write_calibration_legacy: table {:?} ({} bytes)",
+            table,
+            wire.len()
+        );
+        // The legacy path has no ACK and no read-back, so this is the one
+        // calibration write whose success we cannot confirm. On firmware
+        // newer than 202501 it is worse than unverified: legacy comms were
+        // made read-only, and the firmware consumes the command and the whole
+        // data stream while writing nothing at all, reporting no error. There
+        // is nothing on the wire to distinguish that from success, so say so
+        // rather than let the UI report a clean write.
+        tracing::warn!(
+            "calibration written over the legacy protocol: the ECU sends no \
+             acknowledgement and offers no read-back, so this write is \
+             unverified. Firmware newer than 202501 ignores legacy \
+             calibration writes entirely. Connect with the CRC protocol to \
+             get a verified write."
+        );
+        self.send_raw_command_no_response(&[b't', table.id()])?;
+
+        // Pace the data out in small chunks. The firmware blocks inside
+        // receiveCalibration() actively draining, but the temperature path
+        // performs an EEPROM write per value pair *while receiving*, and the
+        // Mega's RX ring is only 257 bytes — the same buffer whose overflow
+        // corrupted VE tables via oversized `M` frames. Chunking + the
+        // inter-write delay keeps the ring comfortably below capacity.
+        let inter_chunk_ms = self.get_effective_min_wait().max(5);
+        for chunk in wire.chunks(128) {
+            self.send_raw_command_no_response(chunk)?;
+            std::thread::sleep(Duration::from_millis(inter_chunk_ms));
+        }
+
+        // writeCalibration() burns the table to EEPROM with no completion
+        // signal; give it time before the caller sends anything else.
+        // (EEPROM update of a full table is a few hundred ms on a Mega2560.)
+        let settle_ms = self
+            .protocol_settings
+            .as_ref()
+            .map(|p| p.page_activation_delay as u64)
+            .unwrap_or(0)
+            .max(500);
+        std::thread::sleep(Duration::from_millis(settle_ms));
+        Ok(())
+    }
+
+    /// Modern path: one `'t'` envelope per chunk, each ACKed. Header fields
+    /// are big-endian (unlike `'M'` — see the [`calibration`] module docs).
+    fn write_calibration_modern(
+        &mut self,
+        table: CalibrationTable,
+        wire: &[u8],
+    ) -> Result<(), ProtocolError> {
+        let chunk_size = match table {
+            // EEPROM burn triggers when offset reaches 1023, so the O2 table
+            // must arrive as 4 × 256.
+            CalibrationTable::O2 => calibration::O2_CALIBRATION_CHUNK,
+            // Any length other than 64 is rejected with RANGE_ERR.
+            _ => calibration::TEMP_CALIBRATION_WIRE_BYTES,
+        };
+
+        for (i, chunk) in wire.chunks(chunk_size).enumerate() {
+            let offset = i * chunk_size;
+            let mut payload = Vec::with_capacity(7 + chunk.len());
+            payload.push(b't');
+            payload.push(0x00); // canId slot; ignored by the firmware
+            payload.push(table.id());
+            payload.extend_from_slice(&(offset as u16).to_be_bytes());
+            payload.extend_from_slice(&(chunk.len() as u16).to_be_bytes());
+            payload.extend_from_slice(chunk);
+
+            let response = self.send_packet(Packet::new(payload))?;
+            let status = response.payload.first().copied().unwrap_or(0xFF);
+            if status != 0 {
+                let code = super::ResponseCode::from_byte(status);
+                return Err(ProtocolError::ProtocolError(format!(
+                    "calibration chunk at offset {} rejected: 0x{:02x} ({})",
+                    offset,
+                    status,
+                    code.message()
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// Send raw bytes to ECU (for controller commands)
     /// This is used by commandButton widgets to send arbitrary commands
     /// WARNING: These commands bypass normal memory synchronization
@@ -2223,11 +2635,56 @@ impl Connection {
     /// Sends command bytes, waits up to `timeout` for the response, using an
     /// inter-character timeout of 50ms to detect end of transmission.
     /// Returns the raw response bytes.
+    /// Send a raw command and return the reply payload.
+    ///
+    /// Frames the command when the INI declares an envelope
+    /// (`messageEnvelopeFormat`), exactly as [`Self::send_raw_bytes`] already
+    /// does. The two used to disagree, and the consequences were not subtle.
+    ///
+    /// Speeduino locks legacy commands out for the rest of the session the
+    /// first time a CRC-framed command parses (`BIT_STATUS4_ALLOW_LEGACY_COMMS`),
+    /// so on a modern link an unframed `T` was not read as a command at all -
+    /// its `0x54` became the high byte of a two-byte length, and the firmware
+    /// then waited on a payload thousands of bytes long that was never coming.
+    ///
+    /// On a legacy link it reached `legacySerialCommand`, which answers a tooth
+    /// log from `sendToothLog_legacy` - marked `/* Blocking */` in the firmware,
+    /// and measured on the bench at 45 ms of stalled main loop for 508 bytes.
+    /// Ignition schedules are set from that loop, so a capture repeating every
+    /// 250 ms stops spark for 45 ms out of every 250, which is what a misfire
+    /// on a running engine looks like. The framed path yields every four bytes
+    /// (`SERIAL_TRANSMIT_TOOTH_INPROGRESS`) and does not stall it.
+    ///
+    /// Framing also fixes the read length. The envelope carries its own
+    /// two-byte count, so the reply is read to a declared size instead of
+    /// guessed at by the inter-character silence timer below - which ended a
+    /// chunked transfer at the first pause and returned 137 bytes of 508.
+    ///
+    /// The INI's own `dataLength` is deliberately NOT used for this: the
+    /// Speeduino 202501 file declares it as 508 for the tooth logger ("in
+    /// bytes ... (not used)") and 127 for the composite logger ("Number of
+    /// records"), so the same key carries different units on adjacent blocks.
     pub fn send_raw_bytes_with_response(
         &mut self,
         bytes: &[u8],
         timeout: Duration,
     ) -> Result<Vec<u8>, ProtocolError> {
+        if self.use_modern_protocol {
+            let reply = self.send_packet(Packet::new(bytes.to_vec()))?;
+            // A framed reply leads with a return code; the legacy answer to the
+            // same command does not. Strip it here so both paths hand callers
+            // the same thing - otherwise every record is shifted one byte and
+            // the whole log decodes as garbage. `expected_data_len` is unknown
+            // for a raw command, so 0 selects the helper's leading-zero rule.
+            let payload = strip_status_byte(&reply.payload, 0, "raw command")?;
+            tracing::debug!(
+                "send_raw_bytes_with_response: framed reply, {} payload bytes -> {} after status byte",
+                reply.payload.len(),
+                payload.len()
+            );
+            return Ok(payload);
+        }
+
         let baud_rate = self.config.baud_rate;
         let min_wait = Some(self.get_effective_min_wait());
 
@@ -3515,12 +3972,296 @@ mod tests {
         let result = Connection::parse_rusefi_text_output(raw);
         assert_eq!(result, "RPM=1200\nshape update for ch0");
     }
+
+    // ------------------------------------------------------------------
+    // Audit 01-protocol regressions
+    // ------------------------------------------------------------------
+
+    /// A short reply is indistinguishable from a good one once it has been
+    /// appended to the page image: every byte after it is shifted, and the
+    /// tune the tuner reads is not the tune the ECU is running.
+    mod short_reads {
+        use super::*;
+
+        #[test]
+        fn read_memory_rejects_a_reply_shorter_than_requested() {
+            let core = Arc::new(Mutex::new(MegaCore::new()));
+            let mut conn = speeduino_conn(&core);
+
+            // The simulated ECU's page image is 1024 bytes, so a 100-byte read
+            // at offset 1000 can only ever produce 24 bytes.
+            let err = conn
+                .read_memory(ReadMemoryParams {
+                    page: 3,
+                    offset: 1000,
+                    length: 100,
+                    can_id: 0,
+                })
+                .expect_err("a short reply must be reported, never padded over");
+            let msg = err.to_string();
+            assert!(
+                msg.contains("24") && msg.contains("100"),
+                "error should say how much arrived and how much was asked for: {msg}"
+            );
+        }
+
+        #[test]
+        fn read_memory_accepts_a_full_reply() {
+            let core = Arc::new(Mutex::new(MegaCore::new()));
+            let mut conn = speeduino_conn(&core);
+            let data = conn
+                .read_memory(ReadMemoryParams {
+                    page: 3,
+                    offset: 0,
+                    length: 16,
+                    can_id: 0,
+                })
+                .expect("a full-length reply is fine");
+            assert_eq!(data.len(), 16);
+        }
+    }
+
+    /// The handshake decides the whole session: accept an ECU error frame as a
+    /// signature and the modern protocol is latched on, the legacy fallback is
+    /// skipped, and the app reports Connected to something that never answered.
+    mod handshake_signature {
+        use super::*;
+
+        #[test]
+        fn an_error_frame_is_not_a_signature() {
+            // 0x80 Underrun, the frame rusEFI answers a mis-framed command
+            // with. This used to become the signature "\u{80}".
+            assert_eq!(signature_from_payload(&[0x80]), None);
+            assert_eq!(signature_from_payload(&[0x84, b'x']), None);
+            // 0x03 SettingsError has the high bit clear but is still an error.
+            assert_eq!(signature_from_payload(&[0x03, b'n', b'o']), None);
+        }
+
+        #[test]
+        fn an_empty_or_blank_payload_is_not_a_signature() {
+            assert_eq!(signature_from_payload(&[]), None);
+            assert_eq!(signature_from_payload(&[0x00]), None);
+            assert_eq!(signature_from_payload(b"   "), None);
+        }
+
+        #[test]
+        fn a_real_signature_survives_with_or_without_a_status_byte() {
+            let mut with_status = vec![0x00];
+            with_status.extend_from_slice(b"speeduino 202501.4 ");
+            assert_eq!(
+                signature_from_payload(&with_status).as_deref(),
+                Some("speeduino 202501.4")
+            );
+            assert_eq!(
+                signature_from_payload(b"rusEFI master.2024 ").as_deref(),
+                Some("rusEFI master.2024")
+            );
+        }
+    }
+
+    /// A one-byte shift decodes every realtime channel into a plausible wrong
+    /// number, with the UI still showing Connected. Guessing is worse than
+    /// failing here.
+    mod realtime_status_byte {
+        use super::*;
+
+        #[test]
+        fn a_length_matching_neither_shape_is_an_error() {
+            // 130 declared, 128 arrived: the old fallback returned all 128 and
+            // every channel offset was wrong from byte 0.
+            assert!(strip_status_byte(&[0xAB; 128], 130, "OCH").is_err());
+            // The leading-zero case, which used to look like a safe strip.
+            let mut short = vec![0x00];
+            short.extend_from_slice(&[0xAB; 100]);
+            assert!(strip_status_byte(&short, 130, "OCH").is_err());
+            assert!(strip_status_byte(&[], 130, "OCH").is_err());
+        }
+
+        #[test]
+        fn both_declared_shapes_still_parse() {
+            let mut with_status = vec![0x00];
+            with_status.extend_from_slice(&[0x11; 130]);
+            assert_eq!(
+                strip_status_byte(&with_status, 130, "OCH").unwrap(),
+                vec![0x11; 130]
+            );
+            assert_eq!(
+                strip_status_byte(&[0x11; 130], 130, "OCH").unwrap(),
+                vec![0x11; 130]
+            );
+        }
+
+        #[test]
+        fn an_undeclared_length_keeps_the_best_effort_fallback() {
+            // expected_data_len == 0 means the INI never declared ochBlockSize,
+            // so there is nothing to validate against and the old behaviour
+            // must stand rather than failing every realtime read.
+            assert_eq!(
+                strip_status_byte(&[0x00, 1, 2], 0, "OCH").unwrap(),
+                vec![1, 2]
+            );
+            assert_eq!(
+                strip_status_byte(&[9, 1, 2], 0, "OCH").unwrap(),
+                vec![9, 1, 2]
+            );
+        }
+    }
+
+    /// Issue #71: the flag exists so another thread can interrupt a blocking
+    /// read. Clearing it at the end of `disconnect()` cleared it before any
+    /// in-flight read could observe it.
+    mod cancel_lifecycle {
+        use super::*;
+
+        #[test]
+        fn disconnect_leaves_the_flag_raised_for_the_in_flight_read() {
+            let mut conn = Connection::new(ConnectionConfig::default());
+            let handle = conn.cancel_handle();
+            conn.disconnect();
+            assert!(
+                handle.load(Ordering::Relaxed),
+                "the read that disconnect is trying to interrupt runs after it returns"
+            );
+        }
+
+        #[test]
+        fn connect_clears_a_stale_flag() {
+            let mut config = ConnectionConfig::default();
+            config.port_name = "/dev/libretune-no-such-port".to_string();
+            let mut conn = Connection::new(config);
+            let handle = conn.cancel_handle();
+            conn.disconnect();
+            assert!(handle.load(Ordering::Relaxed));
+
+            // Opening the port fails; clearing the flag must happen first so a
+            // reconnect never starts with reads already cancelled.
+            let _ = conn.connect();
+            assert!(
+                !handle.load(Ordering::Relaxed),
+                "a reconnect must start with a clean cancel flag"
+            );
+        }
+    }
+
+    /// Answers a write with the 2-byte length header only, and only after
+    /// `header_delay`. This is the shape that cost two full timeouts: the
+    /// header read spent most of its budget, then the payload read started a
+    /// fresh one of the same size.
+    struct SlowHeaderChannel {
+        sent_at: Option<Instant>,
+        header_delay: Duration,
+        header: VecDeque<u8>,
+    }
+
+    impl SlowHeaderChannel {
+        fn new(header_delay: Duration) -> Self {
+            Self {
+                sent_at: None,
+                header_delay,
+                header: VecDeque::new(),
+            }
+        }
+
+        fn header_is_due(&self) -> bool {
+            self.sent_at
+                .is_some_and(|t| t.elapsed() >= self.header_delay)
+        }
+    }
+
+    impl Write for SlowHeaderChannel {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.sent_at = Some(Instant::now());
+            // Big-endian length 64: a payload that never arrives.
+            self.header = VecDeque::from(vec![0x00, 0x40]);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Read for SlowHeaderChannel {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if !self.header_is_due() {
+                return Ok(0);
+            }
+            let n = self.header.len().min(buf.len());
+            for slot in buf.iter_mut().take(n) {
+                *slot = self.header.pop_front().unwrap();
+            }
+            Ok(n)
+        }
+    }
+
+    impl CommunicationChannel for SlowHeaderChannel {
+        fn set_timeout(&mut self, _timeout: Duration) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn clear_input_buffer(&mut self) -> std::io::Result<()> {
+            self.header.clear();
+            Ok(())
+        }
+        fn clear_output_buffer(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn try_clone(&self) -> std::io::Result<Box<dyn CommunicationChannel>> {
+            Err(std::io::Error::other("mock"))
+        }
+        fn bytes_to_read(&mut self) -> std::io::Result<u32> {
+            if self.header_is_due() {
+                Ok(self.header.len() as u32)
+            } else {
+                Ok(0)
+            }
+        }
+    }
+
+    #[test]
+    fn a_stalled_payload_costs_one_timeout_not_two() {
+        const TIMEOUT_MS: u64 = 800;
+        let mut conn = Connection::new(ConnectionConfig::default());
+        let mut proto = ProtocolSettings::default();
+        proto.block_read_timeout = TIMEOUT_MS as u32;
+        proto.inter_write_delay = 0;
+        conn.set_protocol(proto, Endianness::Big);
+        conn.channel = Some(Box::new(SlowHeaderChannel::new(Duration::from_millis(
+            TIMEOUT_MS * 4 / 5,
+        ))));
+
+        let start = Instant::now();
+        let err = conn
+            .send_packet(Packet::new(vec![b'S']))
+            .expect_err("the payload never arrives");
+        let elapsed = start.elapsed();
+
+        assert!(matches!(err, ProtocolError::Timeout), "{err:?}");
+        // Header at 0.8x the budget plus a fresh full budget for the payload
+        // used to make this ~1.8x, before the 500 ms drain on the failure arm.
+        // One shared deadline caps the reads at 1x.
+        assert!(
+            elapsed < Duration::from_millis(TIMEOUT_MS * 2),
+            "header and payload must share one {TIMEOUT_MS}ms budget, took {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn a_tcp_target_is_resolved_before_connecting() {
+        // `connect_timeout` needs a resolved address, so resolution is now its
+        // own step and its failure has to be reported, not unwrapped.
+        let addr = resolve_tcp_addr("127.0.0.1", 29001).expect("loopback resolves");
+        assert_eq!(addr.port(), 29001);
+        assert!(addr.ip().is_loopback());
+
+        // `.invalid` is reserved (RFC 2606) and never resolves; an empty host
+        // is not a portable failure case (Windows resolves it to localhost).
+        let err = resolve_tcp_addr("libretune.invalid", 29001)
+            .expect_err("a reserved .invalid host cannot resolve");
+        assert!(matches!(err, ProtocolError::ConnectionFailed(_)), "{err:?}");
+    }
 }
 
 #[cfg(test)]
 mod burn_page_tests {
-    use super::*;
-
     /// Speeduino's INI declares one `burnCommand` per page, each taking the page
     /// number. A burn that only ever sends page 0 therefore commits the main
     /// config page and leaves every table in RAM - where it reads back correctly
@@ -3568,6 +4309,63 @@ mod burn_page_tests {
         assert_eq!(
             dirty.iter().copied().collect::<Vec<_>>(),
             vec![0, 2, 3, 7, 15]
+        );
+    }
+}
+
+#[cfg(test)]
+mod page_crc_tests {
+    use super::*;
+
+    /// The ECU's `d` command returns a standard reflected CRC-32 of the page
+    /// bytes. Confirmed against a Speeduino 202501 on every page tested: the
+    /// value it reports equals a CRC of exactly what `read_page` gives back.
+    #[test]
+    fn the_local_crc_matches_the_convention_the_ecu_uses() {
+        // Values cross-checked against the firmware's calculatePageCRC32 on a
+        // real ECU, and against zlib.
+        let mut h = crc32fast::Hasher::new();
+        h.update(b"123456789");
+        assert_eq!(
+            h.finalize(),
+            0xCBF4_3926,
+            "not the standard CRC-32 check value"
+        );
+    }
+
+    /// A CRC catches what a per-frame acknowledgement cannot: every frame of a
+    /// chunked page write can be acked while the page still assembles into
+    /// something other than what was sent.
+    #[test]
+    fn one_flipped_bit_changes_the_crc() {
+        let page: Vec<u8> = (0..288u16).map(|i| (i % 251) as u8).collect();
+        let mut corrupt = page.clone();
+        corrupt[144] ^= 0x01;
+
+        let crc = |d: &[u8]| {
+            let mut h = crc32fast::Hasher::new();
+            h.update(d);
+            h.finalize()
+        };
+        assert_ne!(
+            crc(&page),
+            crc(&corrupt),
+            "a single bit flip must not collide"
+        );
+    }
+
+    /// A page with no declared command reports that, rather than silently
+    /// passing - "not checked" must never read as "checked and fine".
+    #[test]
+    fn an_undeclared_page_is_reported_not_skipped() {
+        let mut conn = Connection::new(ConnectionConfig::default());
+        let err = conn
+            .verify_page_crc(3, &[0u8; 8])
+            .expect_err("no protocol settings means no declared command");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("crc32CheckCommand") && msg.contains('3'),
+            "error should name the missing command and the page: {msg}"
         );
     }
 }

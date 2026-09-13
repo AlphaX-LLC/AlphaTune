@@ -80,6 +80,9 @@
   flex: 1;
   overflow: auto;
   padding: var(--space-2);
+  /* Containing block for the trail overlay, which is sized and positioned
+     in the container's content space so it scrolls with the grid. */
+  position: relative;
 }
 
 /* Grid */
@@ -115,6 +118,13 @@
   font-weight: 600;
   color: var(--text-primary);
   min-width: 50px;
+}
+
+/* Y axis zero at bottom: header row lives in <tfoot>, sticky to the bottom edge */
+.table-grid tfoot .table-corner,
+.table-grid tfoot .table-x-header {
+  top: auto;
+  bottom: 0;
 }
 
 .table-y-header {
@@ -182,19 +192,30 @@
   border-radius: 2px;
 }
 
+/* Trail line overlay (issue #132): the tab view showed only per-cell fills,
+   with no line to follow the current position. Sits above plain cells and
+   z-1 fills (later in DOM wins ties) but below the live-cell tint and the
+   sticky axis headers (z-2/3), so the line scrolls under them. */
+.table-trail-overlay {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+  overflow: visible;
+}
+
 /* Follow mode button */
 .table-toolbar-btn-follow {
   background: var(--bg-elevated);
   border-color: var(--border-default);
 }
 
-.table-toolbar-btn-follow.active {
+.table-toolbar-btn.active {
   background: var(--primary);
   border-color: var(--primary);
   color: white;
 }
 
-.table-toolbar-btn-follow.active:hover {
+.table-toolbar-btn.active:hover {
   background: var(--primary-hover);
   border-color: var(--primary-hover);
 }

@@ -16,7 +16,9 @@ import {
   Scaling,
   Wand2,
   Upload,
-  Download
+  Download,
+  Bot,
+  ArrowUpDown
 } from 'lucide-react';
 
 interface TableToolbarProps {
@@ -37,6 +39,9 @@ interface TableToolbarProps {
   canPaste: boolean;
   followMode?: boolean;
   onFollowModeToggle?: () => void;
+  /** Y axis zero at bottom (rows reversed). Toggles the global table_y_axis_bottom setting. */
+  yAxisBottom?: boolean;
+  onYAxisBottomToggle?: () => void;
   showColorShade?: boolean;
   onColorShadeToggle?: () => void;
   show3D?: boolean;
@@ -47,6 +52,8 @@ interface TableToolbarProps {
   /** TunerStudio-compatible per-table .table file import/export. */
   onImportTable?: () => void;
   onExportTable?: () => void;
+  /** Open the AI assistant with this table's context pre-loaded. */
+  onAskAi?: () => void;
 }
 
 export default function TableToolbar({ 
@@ -67,6 +74,8 @@ export default function TableToolbar({
   canPaste,
   followMode = false,
   onFollowModeToggle,
+  yAxisBottom = false,
+  onYAxisBottomToggle,
   showColorShade = false,
   onColorShadeToggle,
   show3D = false,
@@ -75,6 +84,7 @@ export default function TableToolbar({
   generatableLabel,
   onImportTable,
   onExportTable,
+  onAskAi,
 }: TableToolbarProps) {
   return (
     <div className="ts-toolbar">
@@ -224,6 +234,17 @@ export default function TableToolbar({
             <Palette size={14} />
           </button>
         )}
+        {onYAxisBottomToggle && (
+          <button
+            className={`ts-toolbar-btn ${yAxisBottom ? 'ts-toolbar-btn-active' : ''}`}
+            title={yAxisBottom ? 'Y axis: zero at bottom (click for zero at top)' : 'Y axis: zero at top (click for zero at bottom)'}
+            onClick={onYAxisBottomToggle}
+            aria-pressed={yAxisBottom}
+            aria-label="Y axis zero at bottom"
+          >
+            <ArrowUpDown size={14} />
+          </button>
+        )}
         {onToggle3D && (
           <button
             className={`ts-toolbar-btn ${show3D ? 'ts-toolbar-btn-active' : ''}`}
@@ -257,6 +278,20 @@ export default function TableToolbar({
                 <Download size={14} />
               </button>
             )}
+          </div>
+        </>
+      )}
+      {onAskAi && (
+        <>
+          <div className="ts-toolbar-divider" />
+          <div className="ts-toolbar-group">
+            <button
+              className="ts-toolbar-btn"
+              title="Ask the AI assistant about this table"
+              onClick={onAskAi}
+            >
+              <Bot size={14} />
+            </button>
           </div>
         </>
       )}

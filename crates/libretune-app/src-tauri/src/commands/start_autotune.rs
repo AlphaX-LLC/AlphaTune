@@ -41,6 +41,21 @@ pub async fn start_autotune(
         tracing::warn!("start_autotune: no ECU definition loaded — cannot start");
         "No ECU definition loaded".to_string()
     })?;
+    // This session's corrections are `value * measured/target AFR`, which only
+    // means anything on a fuel table. Refused here rather than in the picker,
+    // because this path writes to the ECU and a UI is not where a rule that
+    // expensive belongs.
+    if let Some(why) = libretune_core::autotune::fuel_tune_refusal(def, &table_name) {
+        tracing::warn!(table = %table_name, "start_autotune: refused, not a fuel table");
+        return Err(why);
+    }
+    if let Some(secondary) = secondary_table_name.as_deref() {
+        if let Some(why) = libretune_core::autotune::fuel_tune_refusal(def, secondary) {
+            tracing::warn!(table = %secondary, "start_autotune: refused secondary");
+            return Err(why);
+        }
+    }
+
     let definition_signature = def.signature.clone();
     let cache_guard = state.tune_cache.lock().await;
     let cache = cache_guard.as_ref();
@@ -349,24 +364,77 @@ pub(crate) fn read_axis_bins(
         }
     };
 
-    // If we have cached tune data, read from it
+    // If we have cached tune data, read from it.
+    //
+    // All `size` bins or none. The old loop skipped a bin it could not read but
+    // carried on - a short page returned a truncated axis, and a single failed
+    // decode dropped one bin and shifted every bin after it down one position.
+    // Either way AutoTune ends up with fewer axis bins than the table has
+    // cells, so `nearest_bin` attributes a sample to the wrong RPM or load cell
+    // and the recommendation is filed against a cell the engine was never in.
+    // `read_table_z_values` already refuses a partial table for the same
+    // reason; an axis is no different. Falling through to `fallback_bins` keeps
+    // the existing contract for "cannot read this constant" rather than adding
+    // a new fabrication path.
     if let Some(cache) = cache {
         if let Some(page_data) = cache.get_page(constant.page) {
             let elem_size = constant.data_type.size_bytes();
-            let mut bins = Vec::with_capacity(size);
-            let mut offset = constant.offset as usize;
+            if elem_size == 0 {
+                tracing::warn!(
+                    axis = const_name,
+                    "axis constant has a zero-width data type; using generated bins"
+                );
+            } else {
+                let mut bins = Vec::with_capacity(size);
+                let mut offset = constant.offset as usize;
 
-            for _ in 0..size {
-                if offset + elem_size <= page_data.len() {
-                    if let Ok(raw) = read_raw_value(&page_data[offset..], &constant.data_type) {
-                        bins.push(constant.raw_to_display(raw));
+                for i in 0..size {
+                    if offset + elem_size > page_data.len() {
+                        tracing::warn!(
+                            axis = const_name,
+                            page = constant.page,
+                            bin = i,
+                            of = size,
+                            need = offset + elem_size,
+                            have = page_data.len(),
+                            "axis read ran past the end of the page"
+                        );
+                        bins.clear();
+                        break;
+                    }
+                    match read_raw_value(&page_data[offset..], &constant.data_type, def.endianness)
+                    {
+                        Ok(raw) => bins.push(constant.raw_to_display(raw)),
+                        Err(e) => {
+                            tracing::warn!(
+                                axis = const_name,
+                                bin = i,
+                                offset,
+                                error = %e,
+                                "axis bin failed to decode"
+                            );
+                            bins.clear();
+                            break;
+                        }
                     }
                     offset += elem_size;
                 }
-            }
 
-            if !bins.is_empty() {
-                return Ok(bins);
+                if bins.len() == size {
+                    return Ok(bins);
+                }
+                // The page is there but does not hold the axis. Falling through
+                // to fallback_bins would answer with a fixed 500-6500 rpm (or
+                // 20-100 kPa) ramp that has nothing to do with this table, and
+                // AutoTune would file every recommendation against a cell
+                // chosen by that invented axis - across the full table width
+                // rather than part of it. read_table_z_values refuses the
+                // identical condition; the fallback below is for an axis the
+                // INI never declared, which is a different thing.
+                return Err(format!(
+                    "Axis '{const_name}' could not be read from page {}: the page is                      present but does not hold {size} complete bins. Re-sync the ECU                      and try again.",
+                    constant.page
+                ));
             }
         }
     }
@@ -487,29 +555,64 @@ pub(crate) fn resolve_reference_tables(
     //
     // Equal dimensions are necessary but not sufficient: two 16x16 tables on
     // different bin values line up index-for-index while meaning different
-    // things. Comparing bins would need them plumbed in here; refusing a shape
-    // mismatch removes the case that silently half-applies, which is the one
-    // that produced a wrong answer while looking resolved.
-    let ve_shape = def
-        .get_table_by_name_or_map(ve_table_name)
-        .map(|t| (t.y_size, t.x_size));
+    // things. On this Speeduino the VE rpm axis ends 6000, 6500, 7200, 8000
+    // and the AFR target's ends 5300, 5800, 6300, 6800 — so cell 12 asked for
+    // the 6300 rpm target while the sample came from 6000 rpm. Measured against
+    // the real tables that reaches 0.52 AFR (3.7% VE) at 6000 rpm, and it errs
+    // *lean* at the top of the map, which is the direction that costs pistons.
+    //
+    // So resample the target onto the VE table's own axes rather than trusting
+    // the indices to mean the same thing. Only when an axis cannot be read do
+    // we fall back to the old shape test, which is still better than nothing.
+    let ve_table = def.get_table_by_name_or_map(ve_table_name);
+    let ve_shape = ve_table.map(|t| (t.y_size, t.x_size));
     let target_afr_table = match (&ve_shape, target_afr_table.is_empty()) {
         (Some((rows, cols)), false) => {
             let got = (
                 target_afr_table.len(),
                 target_afr_table.first().map(|r| r.len()).unwrap_or(0),
             );
-            if got == (*rows, *cols) {
-                target_afr_table
-            } else {
-                tracing::warn!(
-                    ve_table = ve_table_name,
-                    expected = ?(*rows, *cols),
-                    got = ?got,
-                    "AFR target table is a different shape to the VE table; \
-                     ignoring it rather than applying it to part of the map"
-                );
-                Vec::new()
+            let axes = ve_table
+                .zip(requested.and_then(|n| def.get_table_by_name_or_map(n)))
+                .and_then(|(ve, tgt)| {
+                    Some((
+                        read_table_axes(def, cache, ve)?,
+                        read_table_axes(def, cache, tgt)?,
+                    ))
+                });
+
+            match axes {
+                Some(((ve_x, ve_y), (tgt_x, tgt_y))) if ve_x != tgt_x || ve_y != tgt_y => {
+                    tracing::info!(
+                        ve_table = ve_table_name,
+                        "AFR target table has different axes to the VE table; \
+                         resampling it onto the VE axes"
+                    );
+                    libretune_core::table_ops::rebin_table(
+                        &tgt_x,
+                        &tgt_y,
+                        &target_afr_table,
+                        ve_x,
+                        ve_y,
+                        true,
+                    )
+                    .z_values
+                }
+                // Axes already agree: index-for-index is correct as it stands.
+                Some(_) => target_afr_table,
+                // Axes unreadable — fall back to the shape check.
+                None if got == (*rows, *cols) => target_afr_table,
+                None => {
+                    tracing::warn!(
+                        ve_table = ve_table_name,
+                        expected = ?(*rows, *cols),
+                        got = ?got,
+                        "AFR target table is a different shape to the VE table and its \
+                         axes could not be read; ignoring it rather than applying it to \
+                         part of the map"
+                    );
+                    Vec::new()
+                }
             }
         }
         _ => target_afr_table,
@@ -543,6 +646,14 @@ pub(crate) fn resolve_reference_tables(
         AutoTuneReferenceTables {
             lambda_delay_table,
             target_afr_table,
+            // The table being tuned. A cell's correction is anchored to its
+            // value here rather than to the interpolated `veCurr` of whichever
+            // sample hit it first — see `add_data_point`. Empty on a read
+            // failure, which restores the old sample-anchored behaviour rather
+            // than correcting every cell against zero.
+            ve_table: ve_table
+                .and_then(|t| read_table_z_values(def, cache, t.map.as_str(), t.x_size, t.y_size))
+                .unwrap_or_default(),
         },
         target_afr_source,
     )
@@ -617,6 +728,25 @@ fn resolve_named_table(
     None
 }
 
+/// Read a table's X and Y axis values.
+///
+/// An axis is a 1xN constant, so it goes through the same reader as the Z data
+/// — including its refusal to pad a short read, which matters just as much
+/// here: a truncated axis would place cells at fabricated rpm.
+///
+/// `None` if either axis is missing or unreadable, which sends the caller back
+/// to comparing shapes rather than silently resampling against a wrong axis.
+pub(crate) fn read_table_axes(
+    def: &EcuDefinition,
+    cache: Option<&TuneCache>,
+    table: &libretune_core::ini::TableDefinition,
+) -> Option<(Vec<f64>, Vec<f64>)> {
+    let y_name = table.y_bins.as_deref()?;
+    let x = read_table_z_values(def, cache, &table.x_bins, table.x_size, 1)?.pop()?;
+    let y = read_table_z_values(def, cache, y_name, table.y_size, 1)?.pop()?;
+    (x.len() == table.x_size && y.len() == table.y_size).then_some((x, y))
+}
+
 /// Read the Z (data) values of a table constant and reshape into row-major
 /// `[row][col]`. Returns `None` on any read failure or zero-size table.
 pub(crate) fn read_table_z_values(
@@ -660,24 +790,99 @@ pub(crate) fn read_table_z_values(
                 );
                 return None;
             }
-            let raw = match read_raw_value(&page_data[offset..], &constant.data_type) {
-                Ok(raw) => raw,
-                Err(e) => {
-                    tracing::warn!(
-                        map = map_name,
-                        offset,
-                        error = %e,
-                        "table value failed to decode; refusing a partial table"
-                    );
-                    return None;
-                }
-            };
+            let raw =
+                match read_raw_value(&page_data[offset..], &constant.data_type, def.endianness) {
+                    Ok(raw) => raw,
+                    Err(e) => {
+                        tracing::warn!(
+                            map = map_name,
+                            offset,
+                            error = %e,
+                            "table value failed to decode; refusing a partial table"
+                        );
+                        return None;
+                    }
+                };
             row.push(constant.raw_to_display(raw));
             offset += elem_size;
         }
         out.push(row);
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod axis_bin_tests {
+    use super::*;
+    use libretune_core::ini::DataType;
+    use libretune_core::tune::TuneCache;
+
+    /// One 8-entry U16 RPM axis at page offset 0. `page_bytes` decides whether
+    /// the page is long enough to hold it.
+    fn def_and_cache(page_bytes: usize) -> (EcuDefinition, TuneCache) {
+        let mut def = EcuDefinition {
+            page_sizes: vec![page_bytes as u16],
+            n_pages: 1,
+            ..Default::default()
+        };
+        def.constants.insert(
+            "rpmBins".to_string(),
+            Constant {
+                name: "rpmBins".to_string(),
+                page: 0,
+                offset: 0,
+                data_type: DataType::U16,
+                scale: 1.0,
+                translate: 0.0,
+                ..Default::default()
+            },
+        );
+        let mut cache = TuneCache::from_definition(&def);
+        // 500, 1500, 2500 ... U16, big-endian as the INI reader decodes them.
+        let mut page = Vec::with_capacity(page_bytes);
+        for i in 0..(page_bytes / 2) {
+            let rpm = 500u16 + (i as u16 * 1000);
+            page.extend_from_slice(&rpm.to_be_bytes());
+        }
+        page.resize(page_bytes, 0);
+        cache.load_page(0, page);
+        (def, cache)
+    }
+
+    #[test]
+    fn a_full_page_reads_the_real_axis() {
+        let (def, cache) = def_and_cache(16);
+        let bins = read_axis_bins(&def, Some(&cache), "rpmBins", 8, AxisHint::Rpm).unwrap();
+        assert_eq!(bins.len(), 8);
+        assert_eq!(bins[0], 500.0);
+        assert_eq!(bins[7], 7500.0);
+    }
+
+    /// The bug: a page holding only 5 of the 8 bins used to return a 5-entry
+    /// axis. AutoTune then had fewer bins than the table has cells, so samples
+    /// were attributed to the wrong RPM cell entirely - and nothing downstream
+    /// could tell a short axis from a complete one.
+    #[test]
+    fn a_short_page_refuses_rather_than_truncating_or_inventing() {
+        let (def, cache) = def_and_cache(10); // 5 x U16, need 8
+        let err = read_axis_bins(&def, Some(&cache), "rpmBins", 8, AxisHint::Rpm)
+            .expect_err("a page that cannot hold the axis must not answer");
+        assert!(
+            err.contains("rpmBins") && err.contains("page 0"),
+            "the error must name the axis and page: {err}"
+        );
+    }
+
+    /// Refusing is only correct when the page *is* there and falls short.
+    /// An axis the INI never declared has no page to be short, and generated
+    /// bins are the only answer available - that path must keep working.
+    #[test]
+    fn a_missing_constant_still_generates_bins() {
+        let (def, cache) = def_and_cache(16);
+        let bins = read_axis_bins(&def, Some(&cache), "notThere", 8, AxisHint::Rpm).unwrap();
+        assert_eq!(bins.len(), 8);
+        assert!(bins.windows(2).all(|w| w[1] > w[0]));
+    }
 }
 
 #[cfg(test)]
@@ -719,6 +924,138 @@ mod target_afr_resolution_tests {
             },
         );
         def
+    }
+
+    /// A VE table and an AFR target table on *different* rpm axes, the way a
+    /// real Speeduino ships them.
+    ///
+    /// AFR rpm bins are 1000/4000 against the VE table's 1000/2000, and the
+    /// target rises 12.0 -> 15.0 across them. Index-for-index the VE table's
+    /// 2000 rpm cell therefore picks up the 4000 rpm target of 15.0, when the
+    /// value actually asked for at 2000 rpm is 13.0.
+    fn def_with_offset_axes() -> (EcuDefinition, TuneCache) {
+        let mut def = EcuDefinition {
+            page_sizes: vec![16],
+            n_pages: 1,
+            ..Default::default()
+        };
+        let mut konst = |name: &str, offset: u16, scale: f64| {
+            def.constants.insert(
+                name.to_string(),
+                Constant {
+                    name: name.to_string(),
+                    page: 0,
+                    offset,
+                    data_type: DataType::U08,
+                    scale,
+                    translate: 0.0,
+                    ..Default::default()
+                },
+            );
+        };
+        konst("afrTable", 0, 0.1); // 4 bytes
+        konst("afrRpmBins", 4, 100.0); // 2 bytes
+        konst("afrLoadBins", 6, 1.0);
+        konst("veRpmBins", 8, 100.0);
+        konst("veLoadBins", 10, 1.0);
+        konst("veTable", 12, 1.0);
+
+        // Key, `name` and `map` are distinct in a real INI: the table is keyed
+        // and named `afrTable1Tbl` while its data constant is `afrTable`.
+        let mut table = |name: &str, map: &str, x: &str, y: &str, role: TableRole| {
+            def.tables.insert(
+                name.to_string(),
+                TableDefinition {
+                    name: name.to_string(),
+                    map: map.to_string(),
+                    x_bins: x.to_string(),
+                    y_bins: Some(y.to_string()),
+                    x_size: 2,
+                    y_size: 2,
+                    role,
+                    ..Default::default()
+                },
+            );
+        };
+        table(
+            "afrTable1Tbl",
+            "afrTable",
+            "afrRpmBins",
+            "afrLoadBins",
+            TableRole::AfrTarget,
+        );
+        table(
+            "veTable1Tbl",
+            "veTable",
+            "veRpmBins",
+            "veLoadBins",
+            TableRole::Ve,
+        );
+
+        let mut cache = TuneCache::from_definition(&def);
+        cache.load_page(
+            0,
+            vec![
+                120, 150, 120, 150, // afrTable: 12.0, 15.0 per row
+                10, 40, // afrRpmBins: 1000, 4000
+                20, 80, // afrLoadBins
+                10, 20, // veRpmBins: 1000, 2000
+                20, 80, // veLoadBins
+                0, 0, 0, 0, // veTable z, unread here
+            ],
+        );
+        (def, cache)
+    }
+
+    /// The target must be resampled onto the VE table's axes, not indexed by
+    /// its cell numbers.
+    ///
+    /// Both tables are 2x2, so the shape check that used to guard this passes
+    /// and the mismatch went through silently. On the real NA6 tables the error
+    /// reached 0.52 AFR at 6000 rpm and always in the lean direction, because
+    /// the AFR axis is compressed relative to the VE axis at the top end.
+    #[test]
+    fn a_target_on_different_axes_is_resampled_not_indexed() {
+        let (def, cache) = def_with_offset_axes();
+        let (tables, source) =
+            resolve_reference_tables(&def, Some(&cache), "veTable1Tbl", None, None);
+
+        assert!(
+            matches!(source, TargetAfrSource::IniDeclared(_)),
+            "got {source:?}"
+        );
+        let got = tables.target_afr_table;
+        assert_eq!(got.len(), 2);
+        // 2000 rpm sits a third of the way from 1000 to 4000: 12 + (15-12)/3.
+        assert!(
+            (got[0][1] - 13.0).abs() < 1e-6,
+            "VE cell at 2000 rpm should target 13.0, got {} \
+             (15.0 means it was indexed rather than resampled)",
+            got[0][1]
+        );
+        assert!(
+            (got[0][0] - 12.0).abs() < 1e-6,
+            "1000 rpm is shared by both axes"
+        );
+    }
+
+    /// Axes that already agree must be left exactly as they are - resampling a
+    /// table onto its own axis should be a no-op, not a slow rounding error.
+    #[test]
+    fn a_target_on_matching_axes_is_untouched() {
+        let (mut def, mut cache) = def_with_offset_axes();
+        // Make the VE rpm axis identical to the AFR one.
+        if let Some(c) = def.constants.get_mut("veRpmBins") {
+            c.offset = 4;
+        }
+        cache.load_page(
+            0,
+            vec![
+                120, 150, 120, 150, 10, 40, 20, 80, 10, 40, 20, 80, 0, 0, 0, 0,
+            ],
+        );
+        let (tables, _) = resolve_reference_tables(&def, Some(&cache), "veTable1Tbl", None, None);
+        assert_eq!(tables.target_afr_table[0], vec![12.0, 15.0]);
     }
 
     /// Page bytes for a 2x2 table of 13.0 AFR at scale 0.1 (raw 130).

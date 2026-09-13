@@ -35,6 +35,7 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { valueToHeatmapColor } from '../../utils/heatmapColors';
 import { TuneHealthCard } from './TuneHealth';
 import { useToast } from '../../contexts/ToastContext';
+import { useChannels } from '../../stores/realtimeStore';
 import './AutoTune.css';
 
 // =============================================================================
@@ -83,9 +84,14 @@ interface AutoTuneFilters {
   min_rpm: number;
   /** Maximum RPM to accept data */
   max_rpm: number;
-  /** Minimum throttle position percentage */
+  /**
+   * Throttle-position bounds, placeholder for a planned TPS window filter.
+   *
+   * No control and no backend field yet - the Rust AutoTuneFilters struct
+   * drops them. Until then, `custom_filter` expresses the same thing
+   * ("tps > 5 && tps < 95"). Keep: the pair is the shape the filter will take.
+   */
   min_tps: number;
-  /** Maximum throttle position percentage */
   max_tps: number;
   /** Minimum coolant temperature (reject cold engine data) */
   min_clt: number;
@@ -95,12 +101,23 @@ interface AutoTuneFilters {
   max_tps_rate: number;
   /** Exclude data when accel enrichment is active */
   exclude_accel_enrich: boolean;
-  /** Require steady-state operation for valid data */
-  require_steady_state: boolean;
-  /** Maximum RPM change for steady-state detection */
+  /**
+   * How long rpm and load must have held steady before a sample counts, in ms.
+   * `0` disables the check, which is the backend default.
+   *
+   * This is the field `AutoTuneFilters` actually reads. The panel used to send
+   * `require_steady_state` / `steady_state_time_ms`, which no longer exist on
+   * the Rust side, so the checkbox has never done anything.
+   */
+  min_steady_ms: number;
+  /**
+   * Placeholder: per-session steadiness tolerance.
+   *
+   * The backend currently judges steadiness against fixed constants
+   * (STEADY_RPM_TOLERANCE 100 rpm, STEADY_LOAD_TOLERANCE 3). Exposing them is
+   * the natural next step; this is the control that would carry the rpm half.
+   */
   steady_state_rpm_delta: number;
-  /** Minimum time at steady-state in milliseconds */
-  steady_state_time_ms: number;
 }
 
 /**
@@ -259,9 +276,24 @@ interface VeAnalyzeConfig {
 /// low-load corrections come back inflated - which is what happened on a
 /// 59-minute drive where the delay had simply never been set.
 ///
-/// Versioned so a future field change discards old state rather than merging a
-/// stale shape into a new one.
-const SETTINGS_KEY = 'libretune.autotune.settings.v1';
+/// Versioned so a field change discards old state rather than merging a stale
+/// shape into a new one.
+
+/**
+ * Steady-state window applied when the box is ticked, in ms.
+ *
+ * Longer than the longest transport delay in use. Across two logged drives
+ * 800 ms lifted the held-out AFR improvement from 34.1% to 39.5% and roughly
+ * halved the largest proposed change, at the cost of covering 52 cells rather
+ * than 131 - a sample has to earn its place.
+ */
+const STEADY_MS_DEFAULT = 800;
+
+/// Bumped to v2 with the steady-state rewiring: a
+/// persisted v1 blob carries require_steady_state / steady_state_time_ms,
+/// which no longer mean anything, and merging it would leave min_steady_ms at
+/// its default while the tuner believes their old setting survived.
+const SETTINGS_KEY = 'libretune.autotune.settings.v2';
 
 function loadPersisted<T>(key: string, fallback: T): T {
   try {
@@ -283,6 +315,27 @@ function persist(key: string, value: unknown) {
   }
 }
 
+/** Stable empty list so the axis-channel subscription below can skip
+ * subscribing entirely when the table declares no channels. */
+const NO_CHANNELS: string[] = [];
+
+/**
+ * Index of the bin nearest to `value` — the cell a live reading falls into.
+ * Matches the nearest-bin logic the table editors use for their cursors.
+ */
+function nearestBinIndex(value: number, bins: number[]): number {
+  let best = 0;
+  let diff = Infinity;
+  bins.forEach((bin, i) => {
+    const d = Math.abs(bin - value);
+    if (d < diff) {
+      diff = d;
+      best = i;
+    }
+  });
+  return best;
+}
+
 export function AutoTune({ tableName: initialTableName = '', onClose, isConnected }: AutoTuneProps) {
   const { showToast } = useToast();
 
@@ -300,7 +353,6 @@ export function AutoTune({ tableName: initialTableName = '', onClose, isConnecte
   const [veAnalyzeConfig, setVeAnalyzeConfig] = useState<VeAnalyzeConfig | null>(null);
   const [lockedCells, setLockedCells] = useState<Set<string>>(new Set());
   const [selectedCells, _setSelectedCells] = useState<Set<string>>(new Set());
-  const [currentCell, _setCurrentCell] = useState<{ x: number; y: number } | null>(null);
   const [showHeatmap, setShowHeatmap] = useState<'weighting' | 'change' | 'none'>('weighting');
   const [error, setError] = useState<string | null>(null);
   const [loadSource, setLoadSource] = useState<AutoTuneLoadSource>('map');
@@ -311,6 +363,34 @@ export function AutoTune({ tableName: initialTableName = '', onClose, isConnecte
   // lets async detection re-fire after e.g. the MAF-verify demotion and flip
   // the dropdown back (issue #132).
   const manualLoadSourceRef = useRef(false);
+
+  // Current operating cell for the grid's "current" highlight, derived from
+  // the table's own axis channels (issue #132: "no indication of the current
+  // position"). A `currentCell` state used to sit here but its setter was
+  // never called, so the highlight never fired. x indexes columns (x_bins),
+  // y indexes rows (y_bins) — matching how the grid iterates them. A missing
+  // Y channel (1-D curves) pins the row at 0, same as the table editors.
+  const currentXChannel = tableData?.x_output_channel ?? undefined;
+  const currentYChannel = tableData?.y_output_channel ?? undefined;
+  const liveAxisValues = useChannels(
+    currentXChannel
+      ? currentYChannel
+        ? [currentXChannel, currentYChannel]
+        : [currentXChannel]
+      : NO_CHANNELS
+  );
+  const currentCell = useMemo<{ x: number; y: number } | null>(() => {
+    if (!tableData || !currentXChannel) return null;
+    const xv = liveAxisValues[currentXChannel];
+    if (xv === undefined) return null;
+    const x = nearestBinIndex(xv, tableData.x_bins);
+    if (!currentYChannel || tableData.y_bins.length <= 1) {
+      return { x, y: 0 };
+    }
+    const yv = liveAxisValues[currentYChannel];
+    if (yv === undefined) return { x, y: 0 };
+    return { x, y: nearestBinIndex(yv, tableData.y_bins) };
+  }, [tableData, currentXChannel, currentYChannel, liveAxisValues]);
 
   // Settings state
   const [settings, setSettings] = useState<AutoTuneSettings>(() =>
@@ -340,9 +420,12 @@ export function AutoTune({ tableName: initialTableName = '', onClose, isConnecte
     // exclude_accel_enrich.
     max_tps_rate: 50,
     exclude_accel_enrich: true,
-    require_steady_state: true,
-    steady_state_rpm_delta: 50,
-    steady_state_time_ms: 500,
+    // Off, matching the backend default. Turning it on changes which samples
+    // an existing session accepts, and that is the tuner's call - the panel
+    // defaulting it *on* while the backend ignored it is how this came to be
+    // reported as working for so long.
+    min_steady_ms: 0,
+    steady_state_rpm_delta: 100,
   }));
 
   const [authority, setAuthority] = useState<AutoTuneAuthorityLimits>(() =>
@@ -420,7 +503,17 @@ export function AutoTune({ tableName: initialTableName = '', onClose, isConnecte
 
   const loadAvailableTables = useCallback(async () => {
     try {
-      const tables = await invoke<TableInfo[]>('get_tables');
+      // Only tables a fuel tune may legitimately be applied to. `get_tables`
+      // returns every table in the INI, which put the spark table two clicks
+      // from being scaled by measured/target AFR — a lean cell multiplies by
+      // more than one, so that *adds advance*. The backend refuses it either
+      // way; this keeps it out of the picker so nobody is offered the choice.
+      // Falls back to the unfiltered list if that call fails, rather than
+      // leaving the picker empty: `start_autotune` refuses a non-fuel table on
+      // its own, so the worst case is an error on Start instead of a dead UI.
+      const allowed = await invoke<string[]>('list_tunable_tables').catch(() => null);
+      const all = await invoke<TableInfo[]>('get_tables');
+      const tables = Array.isArray(allowed) ? all.filter((t) => allowed.includes(t.name)) : all;
       setAvailableTables(tables);
 
       // Auto-select table: prefer INI config, then common VE table names, then first table
@@ -443,12 +536,16 @@ export function AutoTune({ tableName: initialTableName = '', onClose, isConnecte
         }
       }
 
-      if (!secondaryTable && tables.length > 1) {
+      // Only a *different* fuel table is a valid secondary pick. The old
+      // `|| tables[0]` fallback made the secondary selector echo the primary
+      // when only one table is tunable — and an empty picker looks exactly
+      // like a broken one (issue #132). '' selects the placeholder below.
+      if (!secondaryTable) {
         const preferredSecondary = veAnalyzeConfig?.lambda_target_tables
           ?.map((name) => tables.find((t) => t.name === name))
           .find((t) => t && t.name !== selectedTable);
-        const fallbackSecondary = preferredSecondary || tables.find((t) => t.name !== selectedTable) || tables[0];
-        setSecondaryTable(fallbackSecondary.name);
+        const fallbackSecondary = preferredSecondary || tables.find((t) => t.name !== selectedTable);
+        setSecondaryTable(fallbackSecondary ? fallbackSecondary.name : '');
       }
     } catch (e) {
       console.error('Failed to load available tables:', e);
@@ -1253,9 +1350,15 @@ export function AutoTune({ tableName: initialTableName = '', onClose, isConnecte
                 onChange={(e) => setSecondaryTable(e.target.value)}
                 disabled={!secondaryTableEnabled || isRunning}
               >
-                {secondaryOptions.map((t) => (
-                  <option key={t.name} value={t.name}>{t.title || t.name}</option>
-                ))}
+                {secondaryOptions.length === 0 ? (
+                  <option value="" disabled>
+                    No other fuel tables
+                  </option>
+                ) : (
+                  secondaryOptions.map((t) => (
+                    <option key={t.name} value={t.name}>{t.title || t.name}</option>
+                  ))
+                )}
               </select>
             </div>
             <div className="autotune-table-group">
@@ -1562,11 +1665,37 @@ export function AutoTune({ tableName: initialTableName = '', onClose, isConnecte
               <label>
                 <input
                   type="checkbox"
-                  checked={filters.require_steady_state}
-                  onChange={(e) => setFilters({ ...filters, require_steady_state: e.target.checked })}
+                  checked={filters.min_steady_ms > 0}
+                  onChange={(e) =>
+                    setFilters({
+                      ...filters,
+                      // 800 ms is the figure that held up across two logged
+                      // drives: held-out AFR improvement 34.1% -> 39.5%, and
+                      // the largest proposed change roughly halved.
+                      min_steady_ms: e.target.checked ? STEADY_MS_DEFAULT : 0,
+                    })
+                  }
                 />
                 Require Steady State
               </label>
+            </div>
+            <div className="setting-row">
+              <label>Steady For (ms):</label>
+              <input
+                type="number"
+                min={0}
+                step={100}
+                disabled={filters.min_steady_ms === 0}
+                value={filters.min_steady_ms}
+                onChange={(e) =>
+                  setFilters({
+                    ...filters,
+                    // u64 on the Rust side - serde rejects a float for it and
+                    // the whole start_autotune call fails, so round here.
+                    min_steady_ms: Math.max(0, Math.round(parseFloat(e.target.value) || 0)),
+                  })
+                }
+              />
             </div>
           </div>
 
@@ -1576,16 +1705,31 @@ export function AutoTune({ tableName: initialTableName = '', onClose, isConnecte
               <label>Max Change/Cell (VE):</label>
               <input
                 type="number"
+                min="0"
                 value={authority.max_change_per_cell}
-                onChange={(e) => setAuthority({ ...authority, max_change_per_cell: parseFloat(e.target.value) })}
+                onChange={(e) =>
+                  setAuthority({
+                    ...authority,
+                    // A negative authority limit is meaningless (and the
+                    // backend now rejects/clamps it too) - clamp here so the
+                    // field can't even be typed into an invalid state.
+                    max_change_per_cell: Math.max(0, parseFloat(e.target.value) || 0),
+                  })
+                }
               />
             </div>
             <div className="setting-row">
               <label>Max Change/Cell (%):</label>
               <input
                 type="number"
+                min="0"
                 value={authority.max_total_change}
-                onChange={(e) => setAuthority({ ...authority, max_total_change: parseFloat(e.target.value) })}
+                onChange={(e) =>
+                  setAuthority({
+                    ...authority,
+                    max_total_change: Math.max(0, parseFloat(e.target.value) || 0),
+                  })
+                }
               />
             </div>
             <div className="setting-row">

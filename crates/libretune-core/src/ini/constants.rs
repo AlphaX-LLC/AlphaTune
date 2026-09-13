@@ -90,6 +90,19 @@ pub struct Constant {
     /// Same as [`Constant::scale_expr`], for the translate field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub translate_expr: Option<String>,
+    /// Same as [`Constant::scale_expr`], for the min field.
+    pub min_expr: Option<String>,
+    /// Same as [`Constant::scale_expr`], for the max field.
+    pub max_expr: Option<String>,
+    /// Are [`Constant::min`] and [`Constant::max`] the range the INI declares?
+    ///
+    /// False while a `{expression}` bound is unresolved, because the numeric
+    /// fallback is then the raw-byte span rather than the real range.
+    /// `advTable2` declares `{ ign2ValuesMin }` / `{ ign2ValuesMax }` and would
+    /// otherwise fall back to 0..255 - which on a table with `translate = -40`
+    /// refuses every retard value while still waving through an advance far
+    /// past the real maximum. Not clamping is better than clamping to a lie.
+    pub range_resolved: bool,
 }
 
 /// Extract a deferred expression from an INI numeric field.
@@ -132,6 +145,9 @@ impl Constant {
             dynamic_size: None,
             scale_expr: None,
             translate_expr: None,
+            min_expr: None,
+            max_expr: None,
+            range_resolved: true,
         }
     }
 
@@ -154,8 +170,29 @@ impl Constant {
     }
 
     /// Convert a display value to raw value
+    /// Convert a display value to raw storage, clamped to the declared range.
+    ///
+    /// The clamp lives here because this is the one funnel every write path
+    /// already passes through - tables, curves, scalars and bit fields alike.
+    /// Without it `advTable1`, declared `min -40, max 70`, accepted 200 degrees
+    /// of ignition advance: `(200 - -40) / 1.0` is 240, a perfectly legal U08,
+    /// so nothing downstream had cause to object. Confirmed on a bench ECU -
+    /// written and read back as 200 degrees. The only ceiling was the byte
+    /// itself, at 215.
+    ///
+    /// Skipped when the range is not trustworthy; see
+    /// [`Constant::range_resolved`].
     pub fn display_to_raw(&self, display: f64) -> f64 {
-        (display - self.translate) / self.scale
+        let value = if self.range_resolved {
+            // Ordered rather than trusted: f64::clamp panics when lo > hi and a
+            // hand-edited INI can declare them either way round.
+            let lo = self.min.min(self.max);
+            let hi = self.min.max(self.max);
+            display.clamp(lo, hi)
+        } else {
+            display
+        };
+        (value - self.translate) / self.scale
     }
 
     /// Check if a display value is within allowed range
@@ -190,6 +227,9 @@ impl Default for Constant {
             dynamic_size: None,
             scale_expr: None,
             translate_expr: None,
+            min_expr: None,
+            max_expr: None,
+            range_resolved: true,
         }
     }
 }
@@ -279,11 +319,22 @@ pub fn parse_constant_line(
         constant.units = parts[units_idx].trim_matches('"').to_string();
     }
 
-    // Parse scale, translate, min, max, digits.
-    // scale/translate may be `{expr}` referencing other constants (Speeduino's
-    // `{fuelLoadRes}`); those are kept for deferred resolution instead of
-    // silently collapsing to the literal fallback.
-    let scale_idx = units_idx + 1;
+    apply_scale_and_range(&mut constant, &parts, units_idx + 1);
+
+    Some(constant)
+}
+
+/// Read the trailing `scale, translate, min, max, digits` columns into
+/// `constant`, starting at `scale_idx`.
+///
+/// Any of scale/translate/min/max may be a `{expr}` reference to another
+/// constant (Speeduino's `{fuelLoadRes}`); those are recorded for deferred
+/// resolution instead of silently collapsing to the literal fallback, and a
+/// deferred min/max clears `range_resolved` so `display_to_raw` does not clamp
+/// against a range the INI never declared. Shared by `[Constants]` and
+/// `[PcVariables]`, which used to disagree: the PcVariable path parsed the same
+/// columns without any of the deferral, fabricating a 0..255 range.
+fn apply_scale_and_range(constant: &mut Constant, parts: &[&str], scale_idx: usize) {
     if parts.len() > scale_idx {
         constant.scale_expr = deferred_expr(parts[scale_idx]);
         constant.scale = parts[scale_idx].parse().unwrap_or(1.0);
@@ -293,16 +344,17 @@ pub fn parse_constant_line(
         constant.translate = parts[scale_idx + 1].parse().unwrap_or(0.0);
     }
     if parts.len() > scale_idx + 2 {
+        constant.min_expr = deferred_expr(parts[scale_idx + 2]);
         constant.min = parts[scale_idx + 2].parse().unwrap_or(0.0);
     }
     if parts.len() > scale_idx + 3 {
+        constant.max_expr = deferred_expr(parts[scale_idx + 3]);
         constant.max = parts[scale_idx + 3].parse().unwrap_or(255.0);
     }
+    constant.range_resolved = constant.min_expr.is_none() && constant.max_expr.is_none();
     if parts.len() > scale_idx + 4 {
         constant.digits = parts[scale_idx + 4].parse().unwrap_or(0);
     }
-
-    Some(constant)
 }
 
 /// Parse a PcVariable constant line (no offset field)
@@ -358,21 +410,7 @@ pub fn parse_pc_variable_line(name: &str, value: &str, help: Option<String>) -> 
         if parts.len() > 3 {
             constant.units = parts[3].trim_matches('"').to_string();
         }
-        if parts.len() > 4 {
-            constant.scale = parts[4].parse().unwrap_or(1.0);
-        }
-        if parts.len() > 5 {
-            constant.translate = parts[5].parse().unwrap_or(0.0);
-        }
-        if parts.len() > 6 {
-            constant.min = parts[6].parse().unwrap_or(0.0);
-        }
-        if parts.len() > 7 {
-            constant.max = parts[7].parse().unwrap_or(255.0);
-        }
-        if parts.len() > 8 {
-            constant.digits = parts[8].parse().unwrap_or(0);
-        }
+        apply_scale_and_range(&mut constant, &parts, 4);
         return Some(constant);
     }
 
@@ -380,24 +418,14 @@ pub fn parse_pc_variable_line(name: &str, value: &str, help: Option<String>) -> 
     if parts.len() > 2 {
         constant.units = parts[2].trim_matches('"').to_string();
     }
-    if parts.len() > 3 {
-        constant.scale = parts[3].parse().unwrap_or(1.0);
-    }
-    if parts.len() > 4 {
-        constant.translate = parts[4].parse().unwrap_or(0.0);
-    }
-    if parts.len() > 5 {
-        constant.min = parts[5].parse().unwrap_or(0.0);
-    }
-    if parts.len() > 6 {
-        constant.max = parts[6].parse().unwrap_or(255.0);
-    }
-    if parts.len() > 7 {
-        constant.digits = parts[7].parse().unwrap_or(0);
-    }
+    apply_scale_and_range(&mut constant, &parts, 3);
 
     Some(constant)
 }
+
+/// Widest bit index a TunerStudio bit field may name: bit fields are backed by
+/// at most a 32-bit storage type, so `[0:31]` is the largest legal range.
+const MAX_BIT_INDEX: u8 = 32;
 
 /// Parse TunerStudio bit range `[start:end]` or `[start:end+N]` / `[start:end-N]`.
 /// Returns `(start_bit, bit_count, display_offset)` where `bit_count = end - start + 1`.
@@ -430,7 +458,18 @@ fn parse_bit_range_spec(spec: &str) -> Option<(u8, u8, i8)> {
         (end_part.parse().ok()?, 0)
     };
 
-    let size = if end >= start { end - start + 1 } else { 1 };
+    // `end - start + 1` on `u8` overflows for a range like `[0:255]`: a panic
+    // under the default debug `overflow-checks`, a silent `bit_size = 0` in
+    // release. Both bounds also have to fit the widest storage type a bit
+    // field may use, which is 32 bits.
+    if start >= MAX_BIT_INDEX || end >= MAX_BIT_INDEX {
+        return None;
+    }
+    let size = if end >= start {
+        (end - start).checked_add(1)?
+    } else {
+        1
+    };
     Some((start, size, display_offset))
 }
 
@@ -608,5 +647,119 @@ mod tests {
         assert_eq!(c.bit_options[1], "INVALID");
         assert_eq!(c.bit_options[2], "INVALID");
         assert_eq!(c.bit_options[3], "Advanced");
+    }
+}
+
+#[cfg(test)]
+mod declared_range_tests {
+    use super::*;
+
+    fn spark_table() -> Constant {
+        // advTable1 = array, U08, 0,[16x16], "deg", 1.0, -40, -40, 70.0, 0
+        let mut c = Constant::new("advTable1", 2, 0, DataType::U08);
+        c.scale = 1.0;
+        c.translate = -40.0;
+        c.min = -40.0;
+        c.max = 70.0;
+        c.range_resolved = true;
+        c
+    }
+
+    /// Confirmed on a bench Speeduino before this clamp existed: 90 and 200
+    /// degrees of advance were both written and read back intact, because
+    /// (200 - -40) / 1.0 is 240 and a U08 holds that happily.
+    #[test]
+    fn an_out_of_range_value_cannot_reach_the_ecu() {
+        let c = spark_table();
+        assert_eq!(c.display_to_raw(200.0), c.display_to_raw(70.0));
+        assert_eq!(c.display_to_raw(90.0), c.display_to_raw(70.0));
+        assert_eq!(c.display_to_raw(-500.0), c.display_to_raw(-40.0));
+        // The declared edges themselves must still pass through untouched.
+        assert_eq!(c.display_to_raw(70.0), 110.0);
+        assert_eq!(c.display_to_raw(-40.0), 0.0);
+        assert_eq!(c.display_to_raw(20.0), 60.0);
+    }
+
+    /// `advTable2` declares `{ ign2ValuesMin }` / `{ ign2ValuesMax }`. Until
+    /// those resolve, min/max hold the raw-byte fallback of 0..255 - clamping
+    /// to that would refuse every retard value on a table whose real minimum is
+    /// -40, while still allowing an advance well past the real maximum.
+    #[test]
+    fn an_unresolved_expression_range_does_not_clamp() {
+        let mut c = spark_table();
+        c.min_expr = Some("ign2ValuesMin".into());
+        c.max_expr = Some("ign2ValuesMax".into());
+        c.min = 0.0;
+        c.max = 255.0;
+        c.range_resolved = false;
+
+        // -20 degrees of retard survives rather than being clamped up to 0.
+        assert_eq!(c.display_to_raw(-20.0), 20.0);
+    }
+
+    /// A hand-edited INI can declare the bounds either way round, and
+    /// f64::clamp panics when lo > hi.
+    #[test]
+    fn a_reversed_range_is_ordered_not_trusted() {
+        let mut c = spark_table();
+        c.min = 70.0;
+        c.max = -40.0;
+        assert_eq!(c.display_to_raw(200.0), c.display_to_raw(70.0));
+        assert_eq!(c.display_to_raw(-500.0), c.display_to_raw(-40.0));
+    }
+
+    /// `[PcVariables]` scalars go through the same `{expr}` deferral as
+    /// `[Constants]` ones. Without it a `{maxRpm}` min/max collapsed to the
+    /// literal 0.0/255.0 fallback and `display_to_raw` clamped against a range
+    /// the INI never declared.
+    #[test]
+    fn pc_variable_scalars_defer_brace_expressions_like_constants_do() {
+        let c = parse_pc_variable_line(
+            "rpmwarn",
+            "scalar, U16, \"RPM\", {rpmScale}, {rpmOffset}, {rpmMin}, {rpmMax}, 0",
+            None,
+        )
+        .expect("parses");
+
+        assert_eq!(c.scale_expr.as_deref(), Some("rpmScale"));
+        assert_eq!(c.translate_expr.as_deref(), Some("rpmOffset"));
+        assert_eq!(c.min_expr.as_deref(), Some("rpmMin"));
+        assert_eq!(c.max_expr.as_deref(), Some("rpmMax"));
+        assert!(
+            !c.range_resolved,
+            "a deferred min/max must not be treated as resolved"
+        );
+    }
+
+    /// Literal min/max still resolve immediately.
+    #[test]
+    fn pc_variable_scalars_with_literal_ranges_stay_resolved() {
+        let c = parse_pc_variable_line("rpmwarn", "scalar, U16, \"RPM\", 1, 0, 100, 9000, 0", None)
+            .expect("parses");
+
+        assert!(c.range_resolved);
+        assert!((c.min - 100.0).abs() < f64::EPSILON);
+        assert!((c.max - 9000.0).abs() < f64::EPSILON);
+    }
+
+    /// `end - start + 1` on `u8` overflows for `[0:255]`: a panic under the
+    /// default debug `overflow-checks`, a silent `bit_size = 0` in release.
+    /// The spec caps a bit field at the 32 bits of its storage type.
+    #[test]
+    fn wide_bit_ranges_are_rejected_instead_of_overflowing() {
+        let c = parse_constant_line("wide", "bits, U08, 0, [0:255], \"a\", \"b\"", 0, 0, None)
+            .expect("parses");
+        assert_eq!(c.bit_size, None, "an impossible bit range must be rejected");
+        assert_eq!(c.bit_position, None);
+
+        let pc =
+            parse_pc_variable_line("widePc", "bits, U08, [0:255], \"a\"", None).expect("parses");
+        assert_eq!(pc.bit_size, None);
+
+        // A legal range is unaffected.
+        let ok = parse_constant_line("narrow", "bits, U08, 0, [4:7], \"a\"", 0, 0, None)
+            .expect("parses");
+        assert_eq!(ok.bit_position, Some(4));
+        assert_eq!(ok.bit_size, Some(4));
     }
 }

@@ -3,7 +3,9 @@
 //! Records and plays back ECU real-time data.
 
 pub mod dyno;
-mod format;
+pub mod format;
+pub mod ltlog;
+pub mod mlg;
 mod playback;
 mod recorder;
 

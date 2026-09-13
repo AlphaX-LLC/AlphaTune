@@ -1,4 +1,22 @@
 //! save_tune and save_tune_as commands (extracted from lib.rs).
+//!
+//! # AppState lock order
+//!
+//! `definition` -> `tune_cache` -> `current_tune` -> `current_tune_path` ->
+//! `current_project`
+//!
+//! This is the canonical order for the tune-save/tune-load pair. It extends the
+//! `definition` -> `current_project` rule `project_mgmt.rs` documents, and it is
+//! what `use_project_tune` (`tune_misc.rs`) and `load_tune` must respect too:
+//! `save_tune` used to hold `current_tune_path` while waiting for
+//! `current_project` while `load_tune` held `current_project` and then waited on
+//! `current_tune_path`, closing an AB-BA cycle across a blocking disk write.
+//! `tokio::Mutex` is FIFO-fair, so neither side would have yielded.
+//!
+//! Belt and braces on this side: `save_tune` now clones out of
+//! `current_tune_path` and releases it immediately, so it never holds that lock
+//! while waiting for anything, and it drops every guard before the blocking
+//! `TuneFile::save` runs on a `spawn_blocking` worker.
 
 use std::path::PathBuf;
 
@@ -9,13 +27,23 @@ pub async fn save_tune(
     state: tauri::State<'_, AppState>,
     path: Option<String>,
 ) -> Result<String, String> {
-    // Lock order: definition, then tune_cache, then current_tune — matching the
-    // convention used everywhere else these are held together (avoids an AB-BA
-    // deadlock against e.g. get_table_data/get_all_constant_values).
+    save_tune_inner(&state, path).await
+}
+
+/// The body of [`save_tune`], reachable without a `tauri::State` so the lock
+/// order above is unit-testable.
+pub(crate) async fn save_tune_inner(
+    state: &AppState,
+    path: Option<String>,
+) -> Result<String, String> {
+    // Lock order: see the module comment.
     let def_guard = state.definition.lock().await;
     let cache_guard = state.tune_cache.lock().await;
     let mut tune_guard = state.current_tune.lock().await;
-    let path_guard = state.current_tune_path.lock().await;
+    // Cloned and released rather than held: nothing below reads it again, and
+    // holding it across the `current_project` acquire is half of the AB-BA
+    // cycle against `load_tune`.
+    let existing_path = state.current_tune_path.lock().await.as_ref().cloned();
 
     let tune = tune_guard.as_mut().ok_or("No tune loaded")?;
     let def = def_guard.as_ref().ok_or("Definition not loaded")?;
@@ -130,19 +158,51 @@ pub async fn save_tune(
             if let Some(raw_data) = cache.read_bytes(constant.page, constant.offset, length) {
                 let element_count = constant.shape.element_count();
                 let element_size = constant.data_type.size_bytes();
-                let mut values = Vec::new();
 
+                // Strings are bytes, not numbers, and must not go through the
+                // numeric loop below: DataType::String reports a size of 0 and
+                // read_from_bytes returns None for it, so every element read
+                // failed and was padded to 0.0 - overwriting the string in the
+                // tune with an array of zeros, on every save. The Speeduino
+                // 202501 INI declares 24 of these (the CAN AUX input aliases).
+                // Decoded the same way constants_read and csv_io already do.
+                if constant.data_type == libretune_core::ini::DataType::String {
+                    let text = String::from_utf8_lossy(raw_data)
+                        .trim_end_matches('\0')
+                        .to_string();
+                    tune.set_constant_with_page(
+                        name.clone(),
+                        TuneValue::String(text),
+                        constant.page,
+                    );
+                    constants_saved += 1;
+                    continue;
+                }
+
+                // A numeric element cannot fail to decode here - `length` is
+                // `size_bytes()`, which is `element_size * element_count` for
+                // every numeric type - so this refuses rather than padding to
+                // 0.0. Padding was how the string case above went unnoticed.
+                let mut values = Vec::with_capacity(element_count);
+                let mut undecodable = None;
                 for i in 0..element_count {
                     let offset = i * element_size;
-                    if let Some(raw_val) =
-                        constant
-                            .data_type
-                            .read_from_bytes(raw_data, offset, def.endianness)
+                    match constant
+                        .data_type
+                        .read_from_bytes(raw_data, offset, def.endianness)
                     {
-                        values.push(constant.raw_to_display(raw_val));
-                    } else {
-                        values.push(0.0);
+                        Some(raw_val) => values.push(constant.raw_to_display(raw_val)),
+                        None => {
+                            undecodable = Some(i);
+                            break;
+                        }
                     }
+                }
+                if let Some(i) = undecodable {
+                    eprintln!(
+                        "[WARN] save_tune: element {i} of {element_count} in '{name}' would                          not decode; leaving the tune's existing value rather than writing                          zeros over it"
+                    );
+                    continue;
                 }
 
                 // Convert to TuneValue format
@@ -191,8 +251,8 @@ pub async fn save_tune(
     // Use provided path, or current path, or generate default
     let save_path = if let Some(p) = path {
         PathBuf::from(p)
-    } else if let Some(p) = path_guard.as_ref() {
-        p.clone()
+    } else if let Some(p) = existing_path {
+        p
     } else {
         // Generate default path in projects directory
         let filename = format!("{}.msq", tune.signature.replace(' ', "_"));
@@ -201,19 +261,28 @@ pub async fn save_tune(
             .join(filename)
     };
 
-    // Ensure projects directory exists
-    if let Some(parent) = save_path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create directory: {}", e))?;
-    }
-
-    tune.save(&save_path)
-        .map_err(|e| format!("Failed to save tune: {}", e))?;
-
+    // Everything the write needs is now decided. Hand the finished tune to a
+    // blocking worker and release every AppState guard first: `create_dir_all`
+    // plus `TuneFile::save` is real disk I/O, and the realtime stream takes
+    // `current_tune` (and the whole string context takes `definition`,
+    // `current_tune` and `current_project`) on a 50 ms deadline.
+    let tune_to_write = tune.clone();
     drop(tune_guard);
-    drop(path_guard);
     drop(cache_guard);
     drop(def_guard);
+
+    let write_path = save_path.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        if let Some(parent) = write_path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed to create directory: {}", e))?;
+        }
+        tune_to_write
+            .save(&write_path)
+            .map_err(|e| format!("Failed to save tune: {}", e))
+    })
+    .await
+    .map_err(|e| format!("Tune save task failed: {}", e))??;
 
     *state.current_tune_path.lock().await = Some(save_path.clone());
     *state.tune_modified.lock().await = false;
@@ -235,4 +304,72 @@ pub async fn save_tune_as(
     path: String,
 ) -> Result<String, String> {
     save_tune(state, Some(path)).await
+}
+
+#[cfg(test)]
+mod string_constant_tests {
+    use libretune_core::ini::{Constant, DataType, EcuDefinition, Endianness, Shape};
+    use libretune_core::tune::{TuneCache, TuneValue};
+
+    /// The decode save_tune performs for a string constant, isolated. The
+    /// command itself needs AppState, so this pins the behaviour that was
+    /// wrong: DataType::String reports size 0 and read_from_bytes returns None
+    /// for it, so the numeric loop padded every element to 0.0 and overwrote
+    /// the string with an array of zeros on every save.
+    fn decode(raw: &[u8]) -> String {
+        String::from_utf8_lossy(raw)
+            .trim_end_matches('\0')
+            .to_string()
+    }
+
+    #[test]
+    fn a_string_constant_decodes_to_its_text_not_zeros() {
+        let mut def = EcuDefinition {
+            page_sizes: vec![64],
+            n_pages: 1,
+            ..Default::default()
+        };
+        let c = Constant {
+            name: "AUXin00Alias".to_string(),
+            page: 0,
+            offset: 0,
+            data_type: DataType::String,
+            shape: Shape::Array1D(20),
+            ..Default::default()
+        };
+        def.constants.insert(c.name.clone(), c.clone());
+
+        // "Boost" null-padded to the declared 20 bytes, as the ECU stores it.
+        let mut page = b"Boost".to_vec();
+        page.resize(64, 0);
+        let mut cache = TuneCache::from_definition(&def);
+        cache.load_page(0, page);
+
+        let length = c.size_bytes() as u16;
+        assert_eq!(length, 20, "a string's footprint is one byte per character");
+        assert_eq!(
+            c.data_type.size_bytes(),
+            0,
+            "while its element size is 0 - which is what broke the numeric loop"
+        );
+
+        let raw = cache.read_bytes(0, 0, length).expect("read");
+        assert_eq!(decode(raw), "Boost");
+
+        // What the old code produced instead.
+        let old: Vec<f64> = (0..c.shape.element_count())
+            .map(|i| {
+                c.data_type
+                    .read_from_bytes(raw, i * c.data_type.size_bytes(), Endianness::Big)
+                    .map(|v| c.raw_to_display(v))
+                    .unwrap_or(0.0)
+            })
+            .collect();
+        assert_eq!(
+            old,
+            vec![0.0; 20],
+            "the old path really did turn every string into zeros"
+        );
+        assert!(matches!(TuneValue::String(decode(raw)), TuneValue::String(s) if s == "Boost"));
+    }
 }

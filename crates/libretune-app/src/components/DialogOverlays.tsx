@@ -13,7 +13,6 @@ import HelpViewer, { HelpTopicData } from "./dialogs/HelpViewer";
 import UserManualViewer from "./dialogs/UserManualViewer";
 import SignatureMismatchDialog, { SignatureMismatchInfo } from "./dialogs/SignatureMismatchDialog";
 import TuneMismatchDialog, { TuneMismatchInfo } from "./dialogs/TuneMismatchDialog";
-import TuneComparisonDialog from "./dialogs/TuneComparisonDialog";
 import TableComparisonDialog from "./dialogs/TableComparisonDialog";
 import PerformanceFieldsDialog from "./dialogs/PerformanceFieldsDialog";
 import RestorePointsDialog from "./dialogs/RestorePointsDialog";
@@ -27,6 +26,8 @@ import NewProjectDialog from "./dialogs/NewProjectDialog";
 import OnlineIniDialog from "./dialogs/OnlineIniDialog";
 import ConnectEcuWizard from "./dialogs/ConnectEcuWizard";
 import BaseMapDialog, { BaseMapResult } from "./dialogs/BaseMapDialog";
+import AfrCalibrationDialog from "./dialogs/AfrCalibrationDialog";
+import TemperatureCalibrationDialog from "./dialogs/TemperatureCalibrationDialog";
 import TuneHistoryPanel from "./TuneHistoryPanel";
 import ErrorDetailsDialog from "./dialogs/ErrorDetailsDialog";
 import OnboardingDialog from "./dialogs/OnboardingDialog";
@@ -141,10 +142,13 @@ export interface DialogOverlaysProps {
   setBaseMapDialogOpen: (v: boolean) => void;
   handleBaseMapApply: (baseMap: BaseMapResult) => Promise<void> | void;
 
+  // Sensor calibration (Speeduino calibration space)
+  afrCalibrationOpen: boolean;
+  setAfrCalibrationOpen: (v: boolean) => void;
+  tempCalibrationOpen: boolean;
+  setTempCalibrationOpen: (v: boolean) => void;
+
   // Comparison dialogs
-  tuneComparisonOpen: boolean;
-  setTuneComparisonOpen: (v: boolean) => void;
-  checkStatus: () => Promise<void> | void;
   tableComparisonOpen: boolean;
   setTableComparisonOpen: (v: boolean) => void;
   tuneFileDiffOpen: boolean;
@@ -232,7 +236,8 @@ export function DialogOverlays(props: DialogOverlaysProps) {
     connectEcuWizardOpen, setConnectEcuWizardOpen, connectWizardEcu,
     repositoryInis, setRepositoryInis, createProject, handleImportTuneIntoProject,
     baseMapDialogOpen, setBaseMapDialogOpen, handleBaseMapApply,
-    tuneComparisonOpen, setTuneComparisonOpen, checkStatus,
+    afrCalibrationOpen, setAfrCalibrationOpen,
+    tempCalibrationOpen, setTempCalibrationOpen,
     tableComparisonOpen, setTableComparisonOpen,
     tuneFileDiffOpen, setTuneFileDiffOpen,
     dynoOverlayOpen, setDynoOverlayOpen,
@@ -355,11 +360,17 @@ export function DialogOverlays(props: DialogOverlaysProps) {
         onApply={handleBaseMapApply}
         hasProject={!!currentProject}
       />
-      <TuneComparisonDialog
-        isOpen={tuneComparisonOpen}
-        onClose={() => setTuneComparisonOpen(false)}
-        onUseProjectTune={async () => { await checkStatus(); }}
-        onUseEcuTune={async () => { await checkStatus(); }}
+      <AfrCalibrationDialog
+        isOpen={afrCalibrationOpen}
+        onClose={() => setAfrCalibrationOpen(false)}
+        connected={status.state === "Connected"}
+        showToast={showToast}
+      />
+      <TemperatureCalibrationDialog
+        isOpen={tempCalibrationOpen}
+        onClose={() => setTempCalibrationOpen(false)}
+        connected={status.state === "Connected"}
+        showToast={showToast}
       />
       <TableComparisonDialog isOpen={tableComparisonOpen} onClose={() => setTableComparisonOpen(false)} />
       <TuneFileDiffDialog isOpen={tuneFileDiffOpen} onClose={() => setTuneFileDiffOpen(false)} />

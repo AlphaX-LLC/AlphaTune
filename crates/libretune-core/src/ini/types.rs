@@ -427,8 +427,16 @@ pub fn parse_shape_field(s: &str) -> ParsedShape {
             if let (Some(cols), Some(rows)) = (parse_brace_name(a), parse_brace_name(b)) {
                 return ParsedShape::Dynamic2D { cols, rows };
             }
-            if let (Ok(rows), Ok(cols)) = (a.parse(), b.parse()) {
-                // Fixed form: Speeduino / LibreTune `[rows x cols]`.
+            if let (Ok(cols), Ok(rows)) = (a.parse(), b.parse()) {
+                // Same TunerStudio column-first order as the braced form above.
+                //
+                // This arm used to read `[AxB]` as `[rows x cols]` while the
+                // braced arm read the identical syntax as `[cols x rows]`.
+                // Every checked-in fixture array is square, which is why the
+                // disagreement went unnoticed. rusEFI's `demo.ini` settles it:
+                // `torqueReductionIgnitionCutTable = array, S08, 21933, [6x2]`
+                // is driven by a six-entry `xBins` and a two-entry `yBins`, so
+                // the first token is the column count.
                 return ParsedShape::Fixed(Shape::Array2D { rows, cols });
             }
         }
@@ -679,8 +687,15 @@ pub struct DatalogEntry {
     pub channel: String,
     /// Display label
     pub label: String,
-    /// Format string
+    /// Declared type - `int`, `float` or a bit-option name like `onOff`.
+    pub data_type: String,
+    /// Printf-style format string, e.g. `%.3f` or `%d`.
     pub format: String,
+    /// Optional `{expression}` gating whether the entry is logged at all.
+    ///
+    /// 62 of the 112 entries in the Speeduino 202501 INI carry one, e.g.
+    /// `entry = knockEventCount, "Current Knock Events", int, "%d", { knock_mode }`.
+    pub condition: Option<String>,
     /// Whether enabled by default
     pub enabled: bool,
 }
@@ -968,6 +983,16 @@ pub struct ProtocolSettings {
     /// Page identifiers for multi-page ECUs (raw byte sequences)
     pub page_identifiers: Vec<Vec<u8>>,
 
+    /// The `pageIdentifier` entries exactly as the INI wrote them, before
+    /// `$varName` substitution and escape decoding.
+    ///
+    /// `[Constants]` precedes `[PcVariables]` in every real INI, so the first
+    /// substitution pass runs before `$tsCanId` has a value. Keeping the source
+    /// text lets the post-parse pass redo it once the variable is known -
+    /// `page_identifiers` is `Vec<Vec<u8>>` and cannot be re-substituted.
+    #[serde(default)]
+    pub page_identifiers_raw: Vec<String>,
+
     /// Page sizes in bytes for each page
     pub page_sizes: Vec<u32>,
 
@@ -1075,6 +1100,7 @@ impl Default for ProtocolSettings {
             query_command: "Q".to_string(),
             delay_after_port_open: 0,
             page_identifiers: Vec::new(),
+            page_identifiers_raw: Vec::new(),
             page_sizes: Vec::new(),
             page_read_commands: Vec::new(),
             page_chunk_write_commands: Vec::new(),
@@ -1153,8 +1179,38 @@ mod tests {
         );
         assert_eq!(
             Shape::from_ini_str("[8X12]"),
-            Shape::Array2D { rows: 8, cols: 12 }
+            Shape::Array2D { rows: 12, cols: 8 }
         );
+    }
+
+    /// `[AxB]` is column-first in both its literal and its `{brace}` form.
+    ///
+    /// The two arms used to disagree: `[{cols}x{rows}]` mapped the first token
+    /// to columns while `[8x12]` mapped it to rows. Every checked-in fixture
+    /// array is square, which is why nothing caught it. rusEFI's `demo.ini`
+    /// settles the order - `torqueReductionIgnitionCutTable = array, S08,
+    /// 21933, [6x2]` is driven by a six-entry `xBins` and a two-entry `yBins`,
+    /// so the first token is the column count.
+    #[test]
+    fn non_square_shapes_are_column_first_in_both_forms() {
+        assert_eq!(
+            parse_shape_field("[6x2]"),
+            ParsedShape::Fixed(Shape::Array2D { rows: 2, cols: 6 }),
+            "literal [AxB] must read as [cols x rows]"
+        );
+        assert_eq!(
+            parse_shape_field("[{a}x{b}]"),
+            ParsedShape::Dynamic2D {
+                cols: "a".into(),
+                rows: "b".into(),
+            },
+            "braced [AxB] must read as [cols x rows]"
+        );
+
+        let fixed = Shape::from_ini_str("[6x2]");
+        assert_eq!(fixed.x_size(), 6);
+        assert_eq!(fixed.y_size(), 2);
+        assert_eq!(fixed.element_count(), 12);
     }
 
     #[test]
@@ -1241,18 +1297,114 @@ pub struct PortEditorConfig {
     pub enable_condition: Option<String>,
 }
 
-/// Reference table definition
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ReferenceTable {
-    /// Table name
-    pub name: String,
-    /// Display label
+/// One selectable curve in a [`ReferenceTable`] — either a closed-form
+/// expression over `adcValue`, or a hand-off to an interactive generator.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CalibrationSolution {
+    /// `solution = "14Point7", { 10.0001 + (adcValue * 0.0097752) }` — the
+    /// braced expression, evaluated per ADC count to build the table.
+    Expression { expression: String },
+    /// `solution = "Custom Linear WB", linearGenerator` — the named generator
+    /// collects its inputs from the user instead.
+    Generator { generator: String },
+}
+
+/// A `tableGenerator` line: an interactive way to produce a calibration curve.
+///
+/// The trailing axis hints are only present on `linearGenerator`
+/// (`tableGenerator = linearGenerator, "Custom Linear WB", "Volts", "AFR", 1,
+/// 4, 9.7, 18.7`) and give the editor its default two points.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CalibrationGenerator {
+    /// Generator kind, e.g. `linearGenerator`, `thermGenerator`,
+    /// `fileBrowseGenerator`.
+    pub kind: String,
+    /// Display label.
     pub label: String,
-    /// Referenced table name
-    pub table_name: String,
-    /// Enable condition
+    /// X axis units, if declared.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub enable_condition: Option<String>,
+    pub x_units: Option<String>,
+    /// Y axis units, if declared.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub y_units: Option<String>,
+    /// Default axis bounds `(x_low, x_high, y_low, y_high)`, if declared.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bounds: Option<(f64, f64, f64, f64)>,
+}
+
+/// A `thermOption` preset: a bias resistor plus three
+/// (temperature, resistance) points to fit Steinhart–Hart through.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ThermistorOption {
+    /// Sensor name, e.g. `"Mazda"`.
+    pub name: String,
+    /// Bias resistor value in ohms.
+    pub bias_resistor: f64,
+    /// Three `(temperature °C, resistance Ω)` calibration points.
+    pub points: [(f64, f64); 3],
+}
+
+/// One `tableIdentifier` entry: the firmware table id plus its label.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CalibrationTableIdentifier {
+    /// Firmware calibration table id (`000` CLT, `001` IAT, `002` O2).
+    pub id: u8,
+    /// Display label, e.g. `"Coolant Temperature Sensor"`.
+    pub label: String,
+    /// Optional `tableLimits` for this id: `(min, max, default)` in the
+    /// table's own units. Values outside the range fall back to the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limits: Option<(f64, f64, f64)>,
+}
+
+/// A `referenceTable` block — the INI's description of a sensor calibration
+/// space that lives *outside* the tune pages (thermistor curves, wideband AFR
+/// transfer function).
+///
+/// This is a multi-line block: a `referenceTable = name, "Label"` header
+/// followed by indented properties, in the style of `[TableEditor]` /
+/// `[CurveEditor]`. It is the sole INI-side description of what the `t`
+/// calibration command should carry, so it is parsed generically rather than
+/// hardcoding the two Speeduino tables.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReferenceTable {
+    /// Block name, e.g. `std_ms2geno2`.
+    pub name: String,
+    /// Menu label, e.g. `"Calibrate AFR Table..."`.
+    pub label: String,
+    /// `topicHelp` URL, if declared.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub topic_help: Option<String>,
+    /// Firmware table ids this block can write, in declaration order.
+    pub identifiers: Vec<CalibrationTableIdentifier>,
+    /// `adcCount`: number of entries in the table (32 thermistor, 1024 O2).
+    pub adc_count: usize,
+    /// `bytesPerAdc`: wire width of each entry (2 = i16, 1 = u8).
+    pub bytes_per_adc: u8,
+    /// `scale`: multiply the engineering value by this before sending.
+    pub scale: f64,
+    /// Interactive generators offered for this table.
+    pub generators: Vec<CalibrationGenerator>,
+    /// Thermistor presets (`thermOption`), empty for the O2 table.
+    pub therm_options: Vec<ThermistorOption>,
+    /// Label for the solutions dropdown, if declared.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub solutions_label: Option<String>,
+    /// Selectable presets, in declaration order.
+    pub solutions: Vec<(String, CalibrationSolution)>,
+}
+
+impl ReferenceTable {
+    /// Total wire size of one table in this block.
+    pub fn wire_bytes(&self) -> usize {
+        self.adc_count * self.bytes_per_adc as usize
+    }
+
+    /// Whether this block declares the given firmware table id.
+    pub fn has_identifier(&self, id: u8) -> bool {
+        self.identifiers.iter().any(|i| i.id == id)
+    }
 }
 
 /// FTP browser configuration
