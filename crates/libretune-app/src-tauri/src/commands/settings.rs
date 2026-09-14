@@ -73,6 +73,9 @@ fn apply_setting(settings: &mut Settings, key: &str, value: &str) -> Result<(), 
         "runtime_packet_mode" => {
             settings.runtime_packet_mode = value.to_string();
         }
+        "ecu_mode" => {
+            settings.ecu_mode = value.to_string();
+        }
         "last_serial_port" => {
             settings.last_serial_port = if value.is_empty() {
                 None

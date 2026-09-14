@@ -114,6 +114,10 @@ pub(crate) struct Settings {
     #[serde(default = "default_runtime_packet_mode")]
     pub(crate) runtime_packet_mode: String,
 
+    /// ECU communication architecture mode: "ini" (INI based ECU) or "powerfc" (PowerFC)
+    #[serde(default = "default_ecu_mode")]
+    pub(crate) ecu_mode: String,
+
     /// Last serial port that successfully connected (app-wide, survives project switches).
     #[serde(default)]
     pub(crate) last_serial_port: Option<String>,
@@ -241,6 +245,10 @@ fn default_auto_commit() -> String {
 
 fn default_commit_message_format() -> String {
     "Tune saved on {date} at {time}".to_string()
+}
+
+fn default_ecu_mode() -> String {
+    "ini".to_string()
 }
 
 /// Persist `settings`. Expected to be called only while holding
@@ -377,6 +385,7 @@ fn default_settings() -> Settings {
         auto_commit_on_save: default_auto_commit(),
         commit_message_format: default_commit_message_format(),
         runtime_packet_mode: default_runtime_packet_mode(),
+        ecu_mode: default_ecu_mode(),
         last_serial_port: None,
         auto_reconnect_after_controller_command: default_true(),
         auto_reconnect_after_firmware: default_true(),

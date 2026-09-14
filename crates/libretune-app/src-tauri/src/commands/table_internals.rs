@@ -140,43 +140,67 @@ impl From<&TableSizeInfo> for TableSizeInfoDto {
 ///
 /// The `tune.constants` path below is left alone: it returns values that
 /// really are in the tune, so nothing is fabricated there.
-pub(crate) fn read_const_values(
+pub(crate) fn read_const_values_with_cache(
     constant: &Constant,
     tune: Option<&TuneFile>,
+    cache: Option<&libretune_core::tune::TuneCache>,
     endianness: libretune_core::ini::Endianness,
 ) -> Result<Vec<f64>, String> {
     let element_count = constant.shape.element_count();
     let element_size = constant.data_type.size_bytes();
-    let tune_file = tune.ok_or_else(|| {
-        format!(
-            "No tune is loaded, so '{}' has no values to show.",
-            constant.name
-        )
-    })?;
 
-    if let Some(tune_value) = tune_file.constants.get(&constant.name) {
-        match tune_value {
-            TuneValue::Array(arr) => return Ok(arr.clone()),
-            TuneValue::Scalar(v) => return Ok(vec![*v]),
-            _ => {}
+    if let Some(tune_file) = tune {
+        if let Some(tune_value) = tune_file.constants.get(&constant.name) {
+            match tune_value {
+                TuneValue::Array(arr) => return Ok(arr.clone()),
+                TuneValue::Scalar(v) => return Ok(vec![*v]),
+                _ => {}
+            }
         }
     }
 
-    let page_data = tune_file.pages.get(&constant.page).ok_or_else(|| {
-        format!(
-            "'{}' lives on page {}, which the loaded tune does not contain.",
-            constant.name, constant.page
-        )
-    })?;
+    let page_slice: &[u8] = if let Some(tune_file) = tune {
+        if let Some(data) = tune_file.pages.get(&constant.page) {
+            data.as_slice()
+        } else if let Some(c) = cache {
+            if let Some(data) = c.get_page(constant.page) {
+                data
+            } else {
+                return Err(format!(
+                    "'{}' lives on page {}, which the loaded tune does not contain.",
+                    constant.name, constant.page
+                ));
+            }
+        } else {
+            return Err(format!(
+                "'{}' lives on page {}, which the loaded tune does not contain.",
+                constant.name, constant.page
+            ));
+        }
+    } else if let Some(c) = cache {
+        if let Some(data) = c.get_page(constant.page) {
+            data
+        } else {
+            return Err(format!(
+                "No tune is loaded, so '{}' has no values to show.",
+                constant.name
+            ));
+        }
+    } else {
+        return Err(format!(
+            "No tune is loaded, so '{}' has no values to show.",
+            constant.name
+        ));
+    };
 
     let offset = constant.offset as usize;
     let total_bytes = element_count * element_size;
-    if offset + total_bytes > page_data.len() {
+    if offset + total_bytes > page_slice.len() {
         return Err(format!(
-            "'{}' needs {total_bytes} bytes at offset {offset} of page {}, which holds                  only {}. Re-sync the tune and try again.",
+            "'{}' needs {total_bytes} bytes at offset {offset} of page {}, which holds only {}. Re-sync the tune and try again.",
             constant.name,
             constant.page,
-            page_data.len()
+            page_slice.len()
         ));
     }
 
@@ -185,16 +209,24 @@ pub(crate) fn read_const_values(
         let elem_offset = offset + i * element_size;
         let raw_val = constant
             .data_type
-            .read_from_bytes(page_data, elem_offset, endianness)
+            .read_from_bytes(page_slice, elem_offset, endianness)
             .ok_or_else(|| {
                 format!(
-                    "Element {i} of {element_count} in '{}' could not be decoded from                          page {}. Re-sync the tune and try again.",
+                    "Element {i} of {element_count} in '{}' could not be decoded from page {}. Re-sync the tune and try again.",
                     constant.name, constant.page
                 )
             })?;
         values.push(constant.raw_to_display(raw_val));
     }
     Ok(values)
+}
+
+pub(crate) fn read_const_values(
+    constant: &Constant,
+    tune: Option<&TuneFile>,
+    endianness: libretune_core::ini::Endianness,
+) -> Result<Vec<f64>, String> {
+    read_const_values_with_cache(constant, tune, None, endianness)
 }
 
 /// Helper function to get table data internally (avoids code duplication)
@@ -252,24 +284,25 @@ pub(crate) async fn get_table_data_internal(
 
     drop(def_guard);
 
-    // Read from tune file (offline mode)
+    // Read from tune file (offline mode) with TuneCache fallback
     let tune_guard = state.current_tune.lock().await;
+    let cache_guard = state.tune_cache.lock().await;
 
-    let x_bins_full = read_const_values(&x_const, tune_guard.as_ref(), endianness)?;
+    let x_bins_full = read_const_values_with_cache(&x_const, tune_guard.as_ref(), cache_guard.as_ref(), endianness)?;
     let y_bins_full = if let Some(ref y) = y_const {
-        read_const_values(y, tune_guard.as_ref(), endianness)?
+        read_const_values_with_cache(y, tune_guard.as_ref(), cache_guard.as_ref(), endianness)?
     } else {
         // A 2D table has no Y axis to read; this placeholder is not a value
         // standing in for one that could not be read.
         vec![0.0]
     };
-    let z_flat = read_const_values(&z_const, tune_guard.as_ref(), endianness)?;
+    let z_flat = read_const_values_with_cache(&z_const, tune_guard.as_ref(), cache_guard.as_ref(), endianness)?;
 
     let size_info = size_snapshot.map(|(mut info, cols_c, rows_c, defaults, max_elements)| {
         info.active_cols = dynamic_table::resolve_axis_count(
             cols_c
                 .as_ref()
-                .and_then(|c| read_scalar_from_tune(c, tune_guard.as_ref(), endianness)),
+                .and_then(|c| read_scalar_from_tune(c, tune_guard.as_ref(), cache_guard.as_ref(), endianness)),
             info.min_cols,
             info.max_cols,
             defaults.get(&info.cols_const).copied(),
@@ -277,7 +310,7 @@ pub(crate) async fn get_table_data_internal(
         info.active_rows = dynamic_table::resolve_axis_count(
             rows_c
                 .as_ref()
-                .and_then(|c| read_scalar_from_tune(c, tune_guard.as_ref(), endianness)),
+                .and_then(|c| read_scalar_from_tune(c, tune_guard.as_ref(), cache_guard.as_ref(), endianness)),
             info.min_rows,
             info.max_rows,
             defaults.get(&info.rows_const).copied(),
@@ -362,22 +395,33 @@ pub(crate) async fn get_table_data_internal(
 fn read_scalar_from_tune(
     constant: &Constant,
     tune: Option<&TuneFile>,
+    cache: Option<&libretune_core::tune::TuneCache>,
     endianness: libretune_core::ini::Endianness,
 ) -> Option<f64> {
-    let tune_file = tune?;
-    if let Some(tune_value) = tune_file.constants.get(&constant.name) {
-        match tune_value {
-            TuneValue::Scalar(v) => return Some(*v),
-            TuneValue::Array(arr) if !arr.is_empty() => return Some(arr[0]),
-            _ => {}
+    if let Some(tune_file) = tune {
+        if let Some(tune_value) = tune_file.constants.get(&constant.name) {
+            match tune_value {
+                TuneValue::Scalar(v) => return Some(*v),
+                TuneValue::Array(arr) if !arr.is_empty() => return Some(arr[0]),
+                _ => {}
+            }
+        }
+        if let Some(page_data) = tune_file.pages.get(&constant.page) {
+            let offset = constant.offset as usize;
+            if let Some(raw) = constant.data_type.read_from_bytes(page_data, offset, endianness) {
+                return Some(constant.raw_to_display(raw));
+            }
         }
     }
-    let page_data = tune_file.pages.get(&constant.page)?;
-    let offset = constant.offset as usize;
-    let raw = constant
-        .data_type
-        .read_from_bytes(page_data, offset, endianness)?;
-    Some(constant.raw_to_display(raw))
+    if let Some(c) = cache {
+        if let Some(page_data) = c.get_page(constant.page) {
+            let offset = constant.offset as usize;
+            if let Some(raw) = constant.data_type.read_from_bytes(page_data, offset, endianness) {
+                return Some(constant.raw_to_display(raw));
+            }
+        }
+    }
+    None
 }
 
 /// Helper function to update table z_values internally

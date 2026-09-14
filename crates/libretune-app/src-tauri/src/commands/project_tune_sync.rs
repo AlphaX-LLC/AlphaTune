@@ -167,10 +167,11 @@ pub async fn save_tune_to_project(state: tauri::State<'_, AppState>) -> Result<(
 /// apply path: syncs the cache into the in-memory tune, stamps the INI
 /// signature, writes the project's tune file, and clears the modified flag.
 pub(crate) async fn save_tune_to_project_internal(state: &AppState) -> Result<(), String> {
-    let project_guard = state.current_project.lock().await;
-    let project = project_guard.as_ref().ok_or("No project open")?;
-    let tune_path = project.current_tune_path();
-    drop(project_guard);
+    let (tune_path, cal_dat_path) = {
+        let project_guard = state.current_project.lock().await;
+        let project = project_guard.as_ref().ok_or("No project open")?;
+        (project.current_tune_path(), project.path.join("calibration.dat"))
+    };
 
     let ini_signature = {
         let def_guard = state.definition.lock().await;
@@ -198,6 +199,15 @@ pub(crate) async fn save_tune_to_project_internal(state: &AppState) -> Result<()
 
     tune.save(&tune_path)
         .map_err(|e| format!("Failed to save tune to project: {}", e))?;
+
+    if cal_dat_path.exists() {
+        if let Some(page0) = tune.pages.get(&0) {
+            if let Ok(mut dat_tune) = libretune_core::protocol::powerfc::PowerFcTune::load(&cal_dat_path) {
+                libretune_core::protocol::powerfc::powerfc_page_bytes_to_tune(page0, &mut dat_tune);
+                let _ = dat_tune.save(&cal_dat_path);
+            }
+        }
+    }
 
     *state.current_tune.lock().await = Some(tune);
     *state.current_tune_path.lock().await = Some(tune_path);

@@ -13,6 +13,128 @@ pub async fn create_project(
     ini_id: String,
     tune_path: Option<String>,
 ) -> Result<CurrentProjectInfo, String> {
+    if ini_id.starts_with("powerfc") {
+        let platform_id = if let Some(stripped) = ini_id.strip_prefix("powerfc:") {
+            stripped.trim()
+        } else {
+            "Universal"
+        };
+
+        // Determine calibration: imported .dat file, or OEM platform base tune
+        let tune = if let Some(ref tp) = tune_path {
+            if tp.to_lowercase().ends_with(".dat") {
+                libretune_core::protocol::powerfc::PowerFcTune::from_file(tp)
+                    .map_err(|e| format!("Failed to read Power FC .dat file: {}", e))?
+            } else {
+                libretune_core::protocol::powerfc::load_base_tune_for_platform(platform_id)
+            }
+        } else {
+            libretune_core::protocol::powerfc::load_base_tune_for_platform(platform_id)
+        };
+
+        let platform_name = if !tune.platform.is_empty() {
+            tune.platform.clone()
+        } else {
+            platform_id.to_string()
+        };
+
+        let has_trailing = tune.ign_trailing.is_some()
+            || platform_name.contains("13B")
+            || platform_name.contains("20B");
+        let ini_text = libretune_core::protocol::powerfc::powerfc_generate_ini(&platform_name, has_trailing);
+        let signature = format!("PowerFC {}", platform_name);
+
+        let temp_dir = std::env::temp_dir();
+        let temp_ini_path = temp_dir.join(format!(
+            "powerfc_{}_{}.ini",
+            std::process::id(),
+            chrono::Utc::now().timestamp_millis()
+        ));
+        std::fs::write(&temp_ini_path, &ini_text)
+            .map_err(|e| format!("Failed to write temporary Power FC INI: {}", e))?;
+
+        let mut project = Project::create(&name, &temp_ini_path, &signature, None)
+            .map_err(|e| format!("Failed to create project: {}", e))?;
+        let _ = std::fs::remove_file(&temp_ini_path);
+
+        // Set Power FC fixed connection: 57600 baud
+        project.config.connection.baud_rate = libretune_core::protocol::powerfc::POWERFC_BAUD_RATE;
+        let _ = project.save_config();
+
+        let def = EcuDefinition::from_file(project.ini_path())
+            .map_err(|e| format!("Failed to parse project INI: {}", e))?;
+
+        let mut def_guard = state.definition.lock().await;
+        *def_guard = Some(def.clone());
+        drop(def_guard);
+        crate::commands::data_logging::stop_recording_on_definition_change(&state).await;
+        crate::commands::realtime_stream::stop_streaming_on_definition_change(&state).await;
+
+        let mut cache = TuneCache::from_definition(&def);
+        let page_bytes = libretune_core::protocol::powerfc::powerfc_tune_to_page_bytes(&tune);
+        cache.load_page(0, page_bytes.clone());
+
+        {
+            let mut cache_guard = state.tune_cache.lock().await;
+            *cache_guard = Some(cache);
+        }
+
+        let mut current_tune = TuneFile::new(&signature);
+        current_tune.set_page(0, page_bytes.clone());
+
+        for (const_name, constant) in &def.constants {
+            if constant.page == 0 {
+                let elem_count = constant.shape.element_count();
+                let elem_size = constant.data_type.size_bytes();
+                let offset = constant.offset as usize;
+                if offset + elem_count * elem_size <= page_bytes.len() {
+                    let mut vals = Vec::with_capacity(elem_count);
+                    for i in 0..elem_count {
+                        let elem_offset = offset + i * elem_size;
+                        if let Some(raw) = constant.data_type.read_from_bytes(&page_bytes, elem_offset, def.endianness) {
+                            vals.push(constant.raw_to_display(raw));
+                        }
+                    }
+                    if elem_count == 1 {
+                        if let Some(v) = vals.first() {
+                            current_tune.set_constant_with_page(const_name, libretune_core::tune::TuneValue::Scalar(*v), 0);
+                        }
+                    } else if !vals.is_empty() {
+                        current_tune.set_constant_with_page(const_name, libretune_core::tune::TuneValue::Array(vals), 0);
+                    }
+                }
+            }
+        }
+
+        // Save calibration.dat copy in project folder
+        let dat_path = project.path.join("calibration.dat");
+        let _ = tune.save(&dat_path);
+
+        {
+            let mut tune_guard = state.current_tune.lock().await;
+            *tune_guard = Some(current_tune.clone());
+        }
+        *state.current_tune_path.lock().await = Some(project.current_tune_path());
+        project.current_tune = Some(current_tune);
+        let _ = project.save_current_tune();
+
+        let project_info = CurrentProjectInfo {
+            name: project.config.name.clone(),
+            path: project.path.to_string_lossy().to_string(),
+            signature: project.config.signature.clone(),
+            has_tune: true,
+            tune_modified: false,
+            connection: ConnectionSettingsResponse {
+                port: project.config.connection.port.clone(),
+                baud_rate: project.config.connection.baud_rate,
+                auto_connect: project.config.settings.auto_connect,
+            },
+        };
+
+        *state.current_project.lock().await = Some(project);
+        return Ok(project_info);
+    }
+
     // Get INI path from repository
     let mut repo_guard = state.ini_repository.lock().await;
     let repo = repo_guard
@@ -315,7 +437,41 @@ pub async fn open_project(
     };
 
     // Initialize TuneCache and load project tune
-    if let Some(tune) = tune_to_load {
+    if let Some(mut tune) = tune_to_load {
+        // If Power FC and tune is missing page 0, restore it from calibration.dat if available
+        if def_clone.signature.starts_with("PowerFC") && !tune.pages.contains_key(&0) {
+            let dat_path = project_path.join("calibration.dat");
+            if dat_path.exists() {
+                if let Ok(dat_tune) = libretune_core::protocol::powerfc::PowerFcTune::load(&dat_path) {
+                    let p_bytes = libretune_core::protocol::powerfc::powerfc_tune_to_page_bytes(&dat_tune);
+                    tune.set_page(0, p_bytes.clone());
+                    for (const_name, constant) in &def_clone.constants {
+                        if constant.page == 0 {
+                            let elem_count = constant.shape.element_count();
+                            let elem_size = constant.data_type.size_bytes();
+                            let offset = constant.offset as usize;
+                            if offset + elem_count * elem_size <= p_bytes.len() {
+                                let mut vals = Vec::with_capacity(elem_count);
+                                for i in 0..elem_count {
+                                    let elem_offset = offset + i * elem_size;
+                                    if let Some(raw) = constant.data_type.read_from_bytes(&p_bytes, elem_offset, def_clone.endianness) {
+                                        vals.push(constant.raw_to_display(raw));
+                                    }
+                                }
+                                if elem_count == 1 {
+                                    if let Some(v) = vals.first() {
+                                        tune.set_constant_with_page(const_name, libretune_core::tune::TuneValue::Scalar(*v), 0);
+                                    }
+                                } else if !vals.is_empty() {
+                                    tune.set_constant_with_page(const_name, libretune_core::tune::TuneValue::Array(vals), 0);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Create TuneCache from definition
         let cache = TuneCache::from_definition(&def_clone);
         let mut cache_guard = state.tune_cache.lock().await;
@@ -668,4 +824,191 @@ pub async fn open_project(
     crate::commands::load_tune::resolve_scales_from_tune(&state).await;
 
     Ok(response)
+}
+
+#[tauri::command]
+pub async fn get_powerfc_platforms() -> Result<Vec<libretune_core::protocol::powerfc::PowerFcPlatformInfo>, String> {
+    Ok(libretune_core::protocol::powerfc::get_supported_platforms().to_vec())
+}
+
+#[tauri::command]
+pub async fn import_powerfc_dat(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<(), String> {
+    let tune = libretune_core::protocol::powerfc::PowerFcTune::from_file(&path)
+        .map_err(|e| format!("Failed to read Power FC .dat file: {}", e))?;
+
+    let page_bytes = libretune_core::protocol::powerfc::powerfc_tune_to_page_bytes(&tune);
+
+    {
+        let mut cache_guard = state.tune_cache.lock().await;
+        if let Some(cache) = cache_guard.as_mut() {
+            cache.load_page(0, page_bytes);
+        } else {
+            return Err("Tune cache not initialized".to_string());
+        }
+    }
+
+    if let Some(project) = state.current_project.lock().await.as_mut() {
+        let current_tune = TuneFile::new(&project.config.signature);
+        project.current_tune = Some(current_tune);
+        let _ = project.save_current_tune();
+    }
+
+    let _ = app.emit("tune:loaded", "powerfc_dat");
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn export_powerfc_dat(
+    state: tauri::State<'_, AppState>,
+    path: String,
+) -> Result<(), String> {
+    let cache_guard = state.tune_cache.lock().await;
+    let cache = cache_guard.as_ref().ok_or("Tune cache not loaded")?;
+    let page = cache.get_page(0).ok_or("Page 0 not found in tune cache")?;
+
+    if page.len() < 2134 {
+        return Err("Page buffer too small for Power FC calibration".to_string());
+    }
+
+    let mut tune = {
+        let project_guard = state.current_project.lock().await;
+        if let Some(project) = project_guard.as_ref() {
+            let cal_dat = project.path.join("calibration.dat");
+            if cal_dat.exists() {
+                libretune_core::protocol::powerfc::PowerFcTune::load(&cal_dat).unwrap_or_default()
+            } else {
+                libretune_core::protocol::powerfc::PowerFcTune::default()
+            }
+        } else {
+            libretune_core::protocol::powerfc::PowerFcTune::default()
+        }
+    };
+
+    libretune_core::protocol::powerfc::powerfc_page_bytes_to_tune(page, &mut tune);
+    tune.save_to_file(&path).map_err(|e| format!("Failed to export .dat file: {}", e))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn create_powerfc_project_from_ecu(
+    _app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    name: String,
+    port_name: String,
+) -> Result<CurrentProjectInfo, String> {
+    if name.trim().is_empty() {
+        return Err("Project name cannot be empty".to_string());
+    }
+    if port_name.trim().is_empty() {
+        return Err("Serial port cannot be empty".to_string());
+    }
+
+    // 1. Download tune from live ECU over serial
+    let tune = libretune_core::protocol::powerfc::download_powerfc_tune_from_serial(&port_name)?;
+
+    // 2. Synthesize definition and INI
+    let platform_name = if !tune.platform.is_empty() {
+        tune.platform.clone()
+    } else {
+        "Apexi_PowerFC".to_string()
+    };
+    let has_trailing = tune.ign_trailing.is_some() || platform_name.contains("13B") || platform_name.contains("20B");
+    let ini_text = libretune_core::protocol::powerfc::powerfc_generate_ini(&platform_name, has_trailing);
+    let signature = format!("PowerFC {}", platform_name);
+
+    let temp_dir = std::env::temp_dir();
+    let temp_ini_path = temp_dir.join(format!(
+        "powerfc_{}_{}.ini",
+        std::process::id(),
+        chrono::Utc::now().timestamp_millis()
+    ));
+    std::fs::write(&temp_ini_path, &ini_text)
+        .map_err(|e| format!("Failed to write temporary Power FC INI: {}", e))?;
+
+    let mut project = Project::create(&name, &temp_ini_path, &signature, None)
+        .map_err(|e| format!("Failed to create project: {}", e))?;
+    let _ = std::fs::remove_file(&temp_ini_path);
+
+    // Set Power FC connection (fixed 57600 baud)
+    project.config.connection.port = Some(port_name.clone());
+    project.config.connection.baud_rate = libretune_core::protocol::powerfc::POWERFC_BAUD_RATE;
+    let _ = project.save_config();
+
+    let def = EcuDefinition::from_file(project.ini_path())
+        .map_err(|e| format!("Failed to parse project INI: {}", e))?;
+
+    let mut def_guard = state.definition.lock().await;
+    *def_guard = Some(def.clone());
+    drop(def_guard);
+    crate::commands::data_logging::stop_recording_on_definition_change(&state).await;
+    crate::commands::realtime_stream::stop_streaming_on_definition_change(&state).await;
+
+    let mut cache = TuneCache::from_definition(&def);
+    let page_bytes = libretune_core::protocol::powerfc::powerfc_tune_to_page_bytes(&tune);
+    cache.load_page(0, page_bytes.clone());
+
+    {
+        let mut cache_guard = state.tune_cache.lock().await;
+        *cache_guard = Some(cache);
+    }
+
+    let mut current_tune = TuneFile::new(&signature);
+    current_tune.set_page(0, page_bytes.clone());
+
+    for (const_name, constant) in &def.constants {
+        if constant.page == 0 {
+            let elem_count = constant.shape.element_count();
+            let elem_size = constant.data_type.size_bytes();
+            let offset = constant.offset as usize;
+            if offset + elem_count * elem_size <= page_bytes.len() {
+                let mut vals = Vec::with_capacity(elem_count);
+                for i in 0..elem_count {
+                    let elem_offset = offset + i * elem_size;
+                    if let Some(raw) = constant.data_type.read_from_bytes(&page_bytes, elem_offset, def.endianness) {
+                        vals.push(constant.raw_to_display(raw));
+                    }
+                }
+                if elem_count == 1 {
+                    if let Some(v) = vals.first() {
+                        current_tune.set_constant_with_page(const_name, libretune_core::tune::TuneValue::Scalar(*v), 0);
+                    }
+                } else if !vals.is_empty() {
+                    current_tune.set_constant_with_page(const_name, libretune_core::tune::TuneValue::Array(vals), 0);
+                }
+            }
+        }
+    }
+
+    // Save calibration.dat in project folder
+    let dat_path = project.path.join("calibration.dat");
+    let _ = tune.save(&dat_path);
+
+    {
+        let mut tune_guard = state.current_tune.lock().await;
+        *tune_guard = Some(current_tune.clone());
+    }
+    *state.current_tune_path.lock().await = Some(project.current_tune_path());
+    project.current_tune = Some(current_tune);
+    let _ = project.save_current_tune();
+
+    let project_info = CurrentProjectInfo {
+        name: project.config.name.clone(),
+        path: project.path.to_string_lossy().to_string(),
+        signature: project.config.signature.clone(),
+        has_tune: true,
+        tune_modified: false,
+        connection: ConnectionSettingsResponse {
+            port: project.config.connection.port.clone(),
+            baud_rate: project.config.connection.baud_rate,
+            auto_connect: project.config.settings.auto_connect,
+        },
+    };
+
+    *state.current_project.lock().await = Some(project);
+
+    Ok(project_info)
 }

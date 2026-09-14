@@ -130,7 +130,10 @@ use commands::online_ini::{
     search_online_inis,
 };
 use commands::pin_conflicts::check_pin_conflicts;
-use commands::project_lifecycle::{create_project, open_project};
+use commands::project_lifecycle::{
+    create_powerfc_project_from_ecu, create_project, export_powerfc_dat, get_powerfc_platforms,
+    import_powerfc_dat, open_project,
+};
 use commands::project_listing::{get_projects_path, list_projects};
 use commands::project_mgmt::{
     close_project, get_current_project, update_project_auto_connect, update_project_connection,
@@ -429,6 +432,10 @@ pub fn run() {
             get_projects_path,
             list_projects,
             create_project,
+            get_powerfc_platforms,
+            import_powerfc_dat,
+            export_powerfc_dat,
+            create_powerfc_project_from_ecu,
             open_project,
             close_project,
             get_current_project,
