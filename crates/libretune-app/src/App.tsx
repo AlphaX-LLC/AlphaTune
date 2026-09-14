@@ -174,6 +174,7 @@ function AppContent() {
   const [newProjectDialogOpen, setNewProjectDialogOpen] = useState(false);
   const [onlineIniDialogOpen, setOnlineIniDialogOpen] = useState(false);
   const [connectEcuWizardOpen, setConnectEcuWizardOpen] = useState(false);
+  const [ecuMode, setEcuMode] = useState<string>("ini");
 
   // Refresh the repository INI list whenever the New Project dialog or the
   // Connect-ECU wizard opens. Removing a definition in Settings updates only
@@ -474,6 +475,7 @@ function AppContent() {
         if (settings.auto_burn_on_close !== undefined) setAutoBurnOnClose(settings.auto_burn_on_close);
         if (settings.status_bar_channels) setStatusBarChannels(settings.status_bar_channels);
         if (settings.last_serial_port) setLastSerialPort(settings.last_serial_port);
+        if (settings.ecu_mode) setEcuMode(settings.ecu_mode);
         // Restore UI layout state.
         if (settings.sidebar_visible !== undefined) setSidebarVisible(!!settings.sidebar_visible);
         if (settings.show_ecu_menus_in_menubar !== undefined) setShowEcuMenusInMenubar(!!settings.show_ecu_menus_in_menubar);
@@ -771,10 +773,19 @@ function AppContent() {
   // Listen for demo mode or definition changes and refresh UI accordingly
   // Extracted to useEcuEventListeners hook below.
 
+  const handleConnectOrNewProject = useCallback(() => {
+    if (ecuMode === "powerfc") {
+      setNewProjectDialogOpen(true);
+    } else {
+      setConnectEcuWizardOpen(true);
+    }
+  }, [ecuMode]);
+
   // Global keyboard shortcuts (extracted to hook).
   useGlobalShortcuts({
     isConnected: status.state === "Connected",
     tuneModified,
+    onNewProject: handleConnectOrNewProject,
     setConnectEcuWizardOpen,
     setLoadDialogOpen,
     setSaveDialogOpen,
@@ -1163,7 +1174,7 @@ function AppContent() {
   }
 
   // Project management functions
-  async function createProject(name: string, iniId: string): Promise<boolean> {
+  async function createProject(name: string, iniId: string, tunePath?: string | null): Promise<boolean> {
     try {
       // Close previous project if one is open
       if (currentProject) {
@@ -1182,7 +1193,7 @@ function AppContent() {
       const project = await invoke<CurrentProject>("create_project", { 
         name, 
         iniId,
-        tunePath: null 
+        tunePath: tunePath || null 
       });
       
       setCurrentProject(project);
@@ -1554,6 +1565,7 @@ function AppContent() {
     t, currentProject, tuneModified, status, ecuType, iniCapabilities, backendMenus, theme,
     sidebarVisible, showEcuMenus: showEcuMenusInMenubar, tabs, openTarget, handleStdTarget, openHelpTopic, showToast,
     closeProject, handleCreateRestorePoint,
+    onNewProject: handleConnectOrNewProject,
     setConnectEcuWizardOpen, setImportProjectOpen, setSaveDialogOpen, setLoadDialogOpen,
     setOnlineIniDialogOpen,
     setBurnDialogOpen, setFirmwareUpdateDialogOpen, setRestorePointsOpen, setTuneHistoryOpen, setSettingsDialogOpen,
@@ -1561,7 +1573,7 @@ function AppContent() {
     setTuneFileDiffOpen, setDynoOverlayOpen, setPluginPanelOpen, agentPanelVisible, setAgentPanelVisible, setConnectionDialogOpen,
     setUserManualOpen, setUserManualSection, setAboutDialogOpen, setSidebarVisible,
     setTheme, setTabs, setTabContents, setActiveTabId,
-  }), [backendMenus, theme, sidebarVisible, showEcuMenusInMenubar, agentPanelVisible, status.state, ecuType, iniCapabilities, openTarget, handleStdTarget, openHelpTopic, currentProject, tuneModified, showToast, t, tabs]);
+  }), [backendMenus, theme, sidebarVisible, showEcuMenusInMenubar, agentPanelVisible, status.state, ecuType, iniCapabilities, openTarget, handleStdTarget, openHelpTopic, currentProject, tuneModified, showToast, t, tabs, handleConnectOrNewProject]);
 
   // Listen for the agent pop-out window's "dock back" signal: re-show the
   // docked side panel. (Mirrors the tab:dock handling in useTabPopout.)
@@ -1770,9 +1782,11 @@ function AppContent() {
             tabContents={tabContents}
             setTabContents={setTabContents}
             openProject={openProject}
+            setNewProjectDialogOpen={setNewProjectDialogOpen}
             setConnectEcuWizardOpen={setConnectEcuWizardOpen}
             setImportProjectOpen={setImportProjectOpen}
             handleDeleteProject={handleDeleteProject}
+            ecuMode={ecuMode}
             setBurnDialogOpen={setBurnDialogOpen}
             handleTabClose={handleTabClose}
             openTarget={openTarget}

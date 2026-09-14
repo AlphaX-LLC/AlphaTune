@@ -144,3 +144,162 @@
   color: var(--text-secondary);
   line-height: 1.4;
 }
+
+/* Power FC specific styling */
+.mode-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: rgba(59, 130, 246, 0.15);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  border-radius: 6px;
+  color: #60a5fa;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  width: fit-content;
+}
+
+.platform-desc {
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  background: var(--bg-surface, rgba(0, 0, 0, 0.2));
+  padding: 6px 10px;
+  border-radius: 6px;
+  border-left: 3px solid var(--accent-primary, #3b82f6);
+}
+
+.powerfc-radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.powerfc-radio-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all var(--motion-fast) ease;
+}
+
+.powerfc-radio-option:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-hover, #64748b);
+}
+
+.powerfc-radio-option.selected {
+  border-color: var(--accent-primary, #3b82f6);
+  background: rgba(59, 130, 246, 0.08);
+}
+
+.powerfc-radio-option input[type="radio"] {
+  margin-top: 3px;
+  cursor: pointer;
+}
+
+.powerfc-radio-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.powerfc-radio-title {
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.powerfc-radio-sub {
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+}
+
+.file-picked-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  background: var(--bg-surface, rgba(0,0,0,0.25));
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  font-size: var(--font-size-xs);
+  color: var(--text-primary);
+}
+
+.file-picked-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: monospace;
+}
+
+.baud-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-radius: 4px;
+  color: #34d399;
+  font-size: 11px;
+  font-family: monospace;
+}
+
+/* Power FC Action Tabs */
+.powerfc-action-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  background: var(--bg-surface, rgba(0, 0, 0, 0.2));
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border-default);
+  margin-bottom: 6px;
+}
+
+.powerfc-action-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--motion-fast) ease;
+}
+
+.powerfc-action-tab:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.powerfc-action-tab.active {
+  background: var(--bg-elevated);
+  color: var(--accent-primary, #3b82f6);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+.powerfc-info-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  border-radius: 6px;
+  color: #93c5fd;
+  font-size: var(--font-size-xs);
+}

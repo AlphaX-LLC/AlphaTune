@@ -15,6 +15,7 @@ interface WelcomeViewProps {
   onNewProject: () => void;
   onImportTsProject: () => void;
   onDeleteProject: (name: string) => void;
+  ecuMode?: string;
 }
 
 export default function WelcomeView({
@@ -23,6 +24,7 @@ export default function WelcomeView({
   onNewProject,
   onImportTsProject,
   onDeleteProject,
+  ecuMode,
 }: WelcomeViewProps) {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
@@ -48,12 +50,22 @@ export default function WelcomeView({
         <button className="welcome-action-btn primary" onClick={onNewProject}>
           <span className="action-icon"><FolderPlus size={32} /></span>
           <span className="action-label">Connect ECU / New Project</span>
-          <span className="action-desc">Detect a connected ECU or start offline</span>
+          <span className="action-desc">
+            {ecuMode === "powerfc"
+              ? "Download from Power FC or start offline with a .dat"
+              : "Detect a connected ECU or start offline"}
+          </span>
         </button>
         <button className="welcome-action-btn" onClick={onImportTsProject}>
           <span className="action-icon"><Download size={32} /></span>
-          <span className="action-label">Import TS Project</span>
-          <span className="action-desc">Import from TunerStudio</span>
+          <span className="action-label">
+            {ecuMode === "powerfc" ? "Import Power FC .dat" : "Import TS Project"}
+          </span>
+          <span className="action-desc">
+            {ecuMode === "powerfc"
+              ? "Open existing Apexi .dat calibration"
+              : "Import from TunerStudio"}
+          </span>
         </button>
       </div>
 

@@ -41,9 +41,11 @@ export interface TabContentRouterProps {
 
   // Welcome view actions
   openProject: (path: string) => void | Promise<void>;
+  setNewProjectDialogOpen: (open: boolean) => void;
   setConnectEcuWizardOpen: (open: boolean) => void;
   setImportProjectOpen: (open: boolean) => void;
   handleDeleteProject: (name: string) => void | Promise<void>;
+  ecuMode?: string;
 
   // Editor / dialog actions
   setBurnDialogOpen: (open: boolean) => void;
@@ -78,9 +80,11 @@ export function TabContentRouter(props: TabContentRouterProps) {
     tabContents,
     setTabContents,
     openProject,
+    setNewProjectDialogOpen,
     setConnectEcuWizardOpen,
     setImportProjectOpen,
     handleDeleteProject,
+    ecuMode,
     setBurnDialogOpen,
     handleTabClose,
     openTarget,
@@ -99,9 +103,22 @@ export function TabContentRouter(props: TabContentRouterProps) {
       <WelcomeView
         projects={availableProjects}
         onOpenProject={(path) => openProject(path)}
-        onNewProject={() => setConnectEcuWizardOpen(true)}
-        onImportTsProject={() => setImportProjectOpen(true)}
+        onNewProject={() => {
+          if (ecuMode === "powerfc") {
+            setNewProjectDialogOpen(true);
+          } else {
+            setConnectEcuWizardOpen(true);
+          }
+        }}
+        onImportTsProject={() => {
+          if (ecuMode === "powerfc") {
+            setNewProjectDialogOpen(true);
+          } else {
+            setImportProjectOpen(true);
+          }
+        }}
         onDeleteProject={handleDeleteProject}
+        ecuMode={ecuMode}
       />
     );
   }

@@ -3,6 +3,7 @@ import { useEffect } from "react";
 export interface UseGlobalShortcutsDeps {
   isConnected: boolean;
   tuneModified: boolean;
+  onNewProject?: () => void;
   setConnectEcuWizardOpen: (open: boolean) => void;
   setLoadDialogOpen: (open: boolean) => void;
   setSaveDialogOpen: (open: boolean) => void;
@@ -20,6 +21,7 @@ export function useGlobalShortcuts(deps: UseGlobalShortcutsDeps) {
   const {
     isConnected,
     tuneModified,
+    onNewProject,
     setConnectEcuWizardOpen,
     setLoadDialogOpen,
     setSaveDialogOpen,
@@ -33,7 +35,8 @@ export function useGlobalShortcuts(deps: UseGlobalShortcutsDeps) {
         switch (e.key.toLowerCase()) {
           case 'n':
             e.preventDefault();
-            setConnectEcuWizardOpen(true);
+            if (onNewProject) onNewProject();
+            else setConnectEcuWizardOpen(true);
             break;
           case 'o':
             e.preventDefault();
@@ -55,5 +58,5 @@ export function useGlobalShortcuts(deps: UseGlobalShortcutsDeps) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isConnected, tuneModified, setConnectEcuWizardOpen, setLoadDialogOpen, setSaveDialogOpen, setBurnDialogOpen]);
+  }, [isConnected, tuneModified, onNewProject, setConnectEcuWizardOpen, setLoadDialogOpen, setSaveDialogOpen, setBurnDialogOpen]);
 }

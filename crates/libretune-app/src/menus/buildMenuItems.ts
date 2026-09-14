@@ -33,6 +33,7 @@ export interface BuildMenuItemsDeps {
   showToast: (msg: string, kind?: "info" | "success" | "error" | "warning") => void;
   closeProject: () => void;
   handleCreateRestorePoint: () => void;
+  onNewProject?: () => void;
   // Setters
   setConnectEcuWizardOpen: (open: boolean) => void;
   setImportProjectOpen: (open: boolean) => void;
@@ -76,7 +77,7 @@ export function buildMenuItems(deps: BuildMenuItemsDeps): TunerMenuItem[] {
   const {
     t, currentProject, tuneModified, status, ecuType, iniCapabilities, backendMenus, theme,
     sidebarVisible, showEcuMenus, tabs, openTarget, handleStdTarget, openHelpTopic, showToast,
-    closeProject, handleCreateRestorePoint,
+    closeProject, handleCreateRestorePoint, onNewProject,
     setConnectEcuWizardOpen, setImportProjectOpen, setSaveDialogOpen, setLoadDialogOpen,
     setOnlineIniDialogOpen,
     setBurnDialogOpen, setFirmwareUpdateDialogOpen, setRestorePointsOpen, setTuneHistoryOpen, setSettingsDialogOpen,
@@ -86,9 +87,14 @@ export function buildMenuItems(deps: BuildMenuItemsDeps): TunerMenuItem[] {
     setTheme, setTabs, setTabContents, setActiveTabId,
   } = deps;
 
+  const handleConnectOrNew = () => {
+    if (onNewProject) onNewProject();
+    else setConnectEcuWizardOpen(true);
+  };
+
   const fileMenuItems: TunerMenuItem["items"] = currentProject
     ? [
-        { id: "connect-ecu-wizard", label: "Connect ECU / New Project…", onClick: () => setConnectEcuWizardOpen(true) },
+        { id: "connect-ecu-wizard", label: "Connect ECU / New Project…\tCtrl+N", onClick: handleConnectOrNew },
         { id: "import-project", label: t('file.importProject'), onClick: () => setImportProjectOpen(true) },
         { id: "search-ini-online", label: "Search for INI Online…", onClick: () => setOnlineIniDialogOpen(true) },
         { id: "close-project", label: t('file.closeProject'), onClick: closeProject },
@@ -106,7 +112,7 @@ export function buildMenuItems(deps: BuildMenuItemsDeps): TunerMenuItem[] {
         { id: "exit", label: t('file.exit'), onClick: quitApp },
       ]
     : [
-        { id: "connect-ecu-wizard", label: "Connect ECU / New Project…", onClick: () => setConnectEcuWizardOpen(true) },
+        { id: "connect-ecu-wizard", label: "Connect ECU / New Project…\tCtrl+N", onClick: handleConnectOrNew },
         { id: "import-project", label: t('file.importProject'), onClick: () => setImportProjectOpen(true) },
         { id: "search-ini-online", label: "Search for INI Online…", onClick: () => setOnlineIniDialogOpen(true) },
         { id: "sep1", label: "", separator: true },

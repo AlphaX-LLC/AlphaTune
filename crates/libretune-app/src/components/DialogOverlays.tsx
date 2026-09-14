@@ -136,7 +136,7 @@ export interface DialogOverlaysProps {
   }) => Promise<void>;
   repositoryInis: IniEntry[];
   setRepositoryInis: React.Dispatch<React.SetStateAction<IniEntry[]>>;
-  createProject: (name: string, iniId: string) => Promise<boolean>;
+  createProject: (name: string, iniId: string, tunePath?: string | null) => Promise<boolean>;
   handleImportTuneIntoProject: (path: string) => Promise<void> | void;
   baseMapDialogOpen: boolean;
   setBaseMapDialogOpen: (v: boolean) => void;
