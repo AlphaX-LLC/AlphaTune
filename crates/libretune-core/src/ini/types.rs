@@ -19,6 +19,8 @@ pub enum EcuType {
     MS2,
     /// MegaSquirt 3
     MS3,
+    /// Apexi Power FC
+    PowerFC,
     /// Unknown or unsupported ECU type
     Unknown,
 }
@@ -70,6 +72,11 @@ impl EcuType {
             return EcuType::MS2;
         }
 
+        // Check for Apexi Power FC
+        if sig_lower.contains("powerfc") || sig_lower.contains("power fc") || sig_lower.contains("fcv:") {
+            return EcuType::PowerFC;
+        }
+
         EcuType::Unknown
     }
 
@@ -92,6 +99,7 @@ impl EcuType {
             EcuType::EpicEFI => "epicEFI",
             EcuType::MS2 => "MegaSquirt 2",
             EcuType::MS3 => "MegaSquirt 3",
+            EcuType::PowerFC => "Apexi Power FC",
             EcuType::Unknown => "Unknown",
         }
     }
