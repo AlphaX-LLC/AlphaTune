@@ -1,0 +1,717 @@
+<?xml version="1.0"?>
+<LinkStorage Version="100" Type=".llf">
+	<ViewLayout>
+		<Pages SelectedPage="General Log">
+			<Page Name="Configuration" NameStrId="123" CurrentTableDataID="2401" CurrentSettingsView="{9BADAAED-68E5-49CE-84F1-539CDE348210}">
+				<Views>
+					<View Type="Runtime Value List" Left="2" Top="412" Width="448" Height="368" Locked="true" FontSize="0" Guid="{798B32AF-365D-4C4F-B830-4F992417B8AD}" ColumnsCount="2" Caption="Auxiliary" CaptionStrId="2420" SortMode="0" BoldFont="true">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3422,3423,3424,3425,3426,3427,3428,3429,3430,3431,3432,3433,3434,3435,3436,3437,3225,3226,3227,3228,3229,3230,3231,3232,3233,3234,3375,3376,3377,3378,3379,3380,1034,1036,1035,3236,3237,3238" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="452" Top="412" Width="248" Height="368" Locked="true" FontSize="0" Guid="{01343D97-7502-4E64-BB47-94D4B0CC4631}" ColumnsCount="1" Caption="Analog" CaptionStrId="4780" SortMode="0" BoldFont="true">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1334,1335,1336,1337,1338,1339,1355,1356,1357,1358,1359,1360,1362,1361,1363,1364,1052,1053,1054,1055" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="702" Top="412" Width="248" Height="308" Locked="true" FontSize="0" Guid="{9A1D0079-81F1-435C-AB97-49704BC62549}" ColumnsCount="1" Caption="Digital" CaptionStrId="4779" SortMode="0" BoldFont="true">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2541,2542,2543,2544,2545,2546,2547,2548,2549,2550,2551,2552,2599,2600,2601,2602" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="952" Top="412" Width="198" Height="308" Locked="true" FontSize="0" Guid="{48BE04A4-D03B-4EF5-BC29-456B6D97CD14}" ColumnsCount="1" Caption="Triggers/Limits" CaptionStrId="0" SortMode="0" BoldFont="true">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1000,1159,1160,2092,2093,1157,2333,1354,1782,1680,1681" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="2" Top="782" Width="228" Height="178" Locked="true" FontSize="0" Guid="{F80AB391-3780-4253-8C12-1B79A9B6C629}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1004,1011" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="232" Top="782" Width="218" Height="178" Locked="true" FontSize="0" Guid="{5C4207D9-CDEF-4685-86E4-45D0E5CD89FF}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1001,1051" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="452" Top="782" Width="248" Height="178" Locked="true" FontSize="0" Guid="{A688CF95-9212-4C77-9B76-F91066209468}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1159,1160,1157" />
+						</DataIDGroups>
+					</View>
+					<View Type="Dial Gauge" Left="702" Top="722" Width="228" Height="238" Locked="true" FontSize="0" Guid="{747241F5-0C04-4FEE-948D-675375441091}" ManualConfig="false" GaugeMin="0" GaugeMax="9000" YellowLine="6000" RedLine="8000" LowYellowLine="-1" LowRedLine="-1" SmallTicks="5" LargeTicks="10" DecPlaces="0" GaugeColor="4259648" HighQuality="true" ViewCaption="RPM" MultiplierIndex="2">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1000" />
+						</DataIDGroups>
+					</View>
+					<View Type="Dial Gauge" Left="932" Top="722" Width="228" Height="238" Locked="true" FontSize="0" Guid="{747241F5-0C04-4FEE-948D-675375441091}" ManualConfig="true" GaugeMin="0.7" GaugeMax="1.2" YellowLine="2.2" RedLine="2.2" LowYellowLine="-0.3" LowRedLine="-0.3" SmallTicks="5" LargeTicks="10" DecPlaces="2" GaugeColor="16777002" HighQuality="true" ViewCaption="Lambda/AFR" MultiplierIndex="2">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3040" />
+						</DataIDGroups>
+					</View>
+					<View Type="Dial Gauge" Left="1162" Top="722" Width="228" Height="238" Locked="true" FontSize="0" Guid="{747241F5-0C04-4FEE-948D-675375441091}" ManualConfig="true" GaugeMin="-80" GaugeMax="100" YellowLine="101" RedLine="101" LowYellowLine="-81" LowRedLine="-81" SmallTicks="5" LargeTicks="9" DecPlaces="0" GaugeColor="16777002" HighQuality="true" ViewCaption="Boost/Vac" MultiplierIndex="2">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1091" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="1352" Top="412" Width="218" Height="168" Locked="true" FontSize="0" Guid="{234FCFBD-FEF0-4B3A-879F-7A437EA35090}" ColumnsCount="1" Caption="Voltages" CaptionStrId="0" SortMode="0" BoldFont="true">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1081,2050,2055,2059,2057,2056,1023,2144" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="1352" Top="582" Width="218" Height="138" Locked="true" FontSize="0" Guid="{45B4E22E-1C7A-4D3B-A06F-89AA478A15FB}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1007" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="1152" Top="412" Width="198" Height="308" Locked="true" FontSize="0" Guid="{48BE04A4-D03B-4EF5-BC29-456B6D97CD14}" ColumnsCount="1" Caption="Status" CaptionStrId="4792" SortMode="0" BoldFont="true">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1162,1186,1082,1999,1084,2111,2100,2101,2102,2324,2147,1225,1226" />
+						</DataIDGroups>
+					</View>
+					<View Type="Help Browser" Left="622" Top="2" Width="948" Height="408" Locked="true" FontSize="0" Guid="{E3FDD8CD-8642-45CA-99A2-D1A0823A41D1}" />
+					<View Type="Bar Gauge" Left="1392" Top="722" Width="88" Height="238" Locked="true" FontSize="0" Guid="{E62D3160-0DD7-485B-A584-F3F6020F8ACA}" ManualConfig="true" GaugeMin="0" GaugeMax="100" YellowLine="101" RedLine="101" LowYellowLine="-1" LowRedLine="-1" SmallTicks="4" LargeTicks="5" DecPlaces="1" GaugeColor="536870911" HighQuality="true" ViewCaption="" MultiplierIndex="2">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1078" />
+						</DataIDGroups>
+					</View>
+					<View Type="Bar Gauge" Left="1482" Top="722" Width="88" Height="238" Locked="true" FontSize="0" Guid="{F63F5057-C9A6-448B-B743-314716A48A89}" ManualConfig="false" GaugeMin="0" GaugeMax="100" YellowLine="101" RedLine="101" LowYellowLine="-1" LowRedLine="-1" SmallTicks="4" LargeTicks="5" DecPlaces="1" GaugeColor="5718488" HighQuality="true" ViewCaption="" MultiplierIndex="2">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1650" />
+						</DataIDGroups>
+					</View>
+					<View Type="Auto Settings" Left="2" Top="2" Width="618" Height="408" Locked="true" FontSize="0" Guid="{9BADAAED-68E5-49CE-84F1-539CDE348210}" BaseCaption="123" MenuLocked="false" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+				</Views>
+			</Page>
+			<Page Name="FuelTune" NameStrId="0" CurrentTableDataID="2365" CurrentSettingsView="{306E8B21-6B3C-4593-9B8A-3F5DB2398BDF}">
+				<Views>
+					<View Type="Runtime Value List" Left="182" Top="422" Width="258" Height="268" Locked="true" FontSize="0" Guid="{6845797A-9DFC-4BB1-819D-DB2E70E08AAE}" ColumnsCount="1" Caption="Tuning" CaptionStrId="4269" SortMode="0" BoldFont="true">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1000,1001,1091" />
+							<RuntimeViewDataIDGroup GroupID="2365" DataIDs="2936,3042,2968,2967,3025,1007,1083,2395,3038,3008,3056,3010" />
+							<RuntimeViewDataIDGroup GroupID="2366" DataIDs="1064,1048,1203,1395,1396" />
+							<RuntimeViewDataIDGroup GroupID="3879" DataIDs="2936,3042" />
+							<RuntimeViewDataIDGroup GroupID="2367" DataIDs="2936,3042,2968,2967,3026,1007,1083" />
+							<RuntimeViewDataIDGroup GroupID="3870" DataIDs="1203,1081" />
+						</DataIDGroups>
+					</View>
+					<View Type="Dial Gauge" Left="702" Top="422" Width="258" Height="268" Locked="true" FontSize="0" Guid="{F367A669-9AAB-4A31-AD4B-4101E9EF2C9A}" ManualConfig="true" GaugeMin="-100" GaugeMax="350" YellowLine="300" RedLine="300" LowYellowLine="-81" LowRedLine="-81" SmallTicks="5" LargeTicks="9" DecPlaces="0" GaugeColor="536870911" HighQuality="true" ViewCaption="Boost/Vac" MultiplierIndex="2">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1091" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="702" Top="832" Width="258" Height="118" Locked="true" FontSize="0" Guid="{F6C766BA-D177-44FB-A5FA-40CC21E78B3B}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1000" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="442" Top="832" Width="258" Height="118" Locked="true" FontSize="0" Guid="{989A767B-D5B4-44A0-97FD-2A9A20BE2727}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1007" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="442" Top="692" Width="258" Height="138" Locked="true" FontSize="0" Guid="{7C959627-6F42-4EC7-AB0D-E1A9EC56121B}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2936" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="702" Top="692" Width="258" Height="138" Locked="true" FontSize="0" Guid="{11C75F80-E593-4119-AD8A-C10978F6DFAB}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1064" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="182" Top="692" Width="258" Height="258" Locked="true" FontSize="0" Guid="{F004BCAD-8B8C-4842-95A1-48551E3D4042}" ColumnsCount="1" Caption="Engine Protection" CaptionStrId="163" SortMode="0" BoldFont="true">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1154,1155,1626,1627,1630,1595,1578,1628,1587,1599,1634,1680,1681" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="2" Top="422" Width="178" Height="528" Locked="true" FontSize="0" Guid="{4E83C851-F5DD-44E1-879A-F85FB823042F}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3001,1004,1011,1078,1001" />
+						</DataIDGroups>
+					</View>
+					<View Type="Auto Settings" Left="1292" Top="2" Width="518" Height="418" Locked="true" FontSize="0" Guid="{22C845A5-E300-4FF1-9201-EA4B155A5AF1}" BaseCaption="1854" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="true" KeyRotation="false" HingedAxis="true" TableLockedToFocused="true" />
+					<View Type="Auto Settings" Left="442" Top="2" Width="848" Height="418" Locked="true" FontSize="0" Guid="{E7379D37-6AFE-4BA5-B875-3020CEECE235}" BaseCaption="1854" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Dial Gauge" Left="442" Top="422" Width="258" Height="268" Locked="true" FontSize="0" Guid="{434D9269-59C8-4F91-A109-28760D31E42D}" ManualConfig="true" GaugeMin="0.7" GaugeMax="1.2" YellowLine="2.2" RedLine="2.2" LowYellowLine="-0.3" LowRedLine="-0.3" SmallTicks="5" LargeTicks="10" DecPlaces="2" GaugeColor="16777002" HighQuality="true" ViewCaption="" MultiplierIndex="2">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3042" />
+						</DataIDGroups>
+					</View>
+					<View Type="Time Plot" Left="962" Top="422" Width="848" Height="528" Locked="true" FontSize="12" Guid="{6D7A7E48-5E65-4414-877F-2B8B520D3315}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Press F8 for Live Time Plot" CaptionStrId="0">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1091" DisplayGroup="1" />
+							<LogParameterViewInfo DataID="1078" DisplayGroup="2" />
+							<LogParameterViewInfo DataID="3040" DisplayGroup="3" />
+							<LogParameterViewInfo DataID="2936" DisplayGroup="3" />
+							<LogParameterViewInfo DataID="1064" DisplayGroup="4" />
+						</LogParameterViewInfos>
+						<TimePlot ShowOverlays="false" XAxisVisible="true" MarkersVisible="true" XScrollBarVisible="true" OffsetAxisVisible="true">
+							<PlotSurfaceGroup DisplayMode="0" YAxisVisible="true" YScrollBarVisible="false">
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+							</PlotSurfaceGroup>
+						</TimePlot>
+					</View>
+					<View Type="Auto Settings" Left="2" Top="2" Width="438" Height="418" Locked="true" FontSize="0" Guid="{306E8B21-6B3C-4593-9B8A-3F5DB2398BDF}" BaseCaption="782" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+				</Views>
+			</Page>
+			<Page Name="IgnTune" NameStrId="0" CurrentTableDataID="2366" CurrentSettingsView="{306E8B21-6B3C-4593-9B8A-3F5DB2398BDF}">
+				<Views>
+					<View Type="Runtime Value List" Left="182" Top="422" Width="258" Height="268" Locked="true" FontSize="0" Guid="{6845797A-9DFC-4BB1-819D-DB2E70E08AAE}" ColumnsCount="1" Caption="Tuning" CaptionStrId="4269" SortMode="0" BoldFont="true">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1000,1001,1091" />
+							<RuntimeViewDataIDGroup GroupID="2365" DataIDs="2936,3042,2968,2967,3025,1007,1083,2395,3038,3008,3056,3010" />
+							<RuntimeViewDataIDGroup GroupID="2366" DataIDs="1064,1048,1203,1395,1396" />
+							<RuntimeViewDataIDGroup GroupID="3879" DataIDs="2936,3042" />
+							<RuntimeViewDataIDGroup GroupID="2367" DataIDs="2936,3042,2968,2967,3026,1007,1083" />
+							<RuntimeViewDataIDGroup GroupID="3870" DataIDs="1203,1081" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="702" Top="832" Width="258" Height="118" Locked="true" FontSize="0" Guid="{F6C766BA-D177-44FB-A5FA-40CC21E78B3B}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1000" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="442" Top="832" Width="258" Height="118" Locked="true" FontSize="0" Guid="{989A767B-D5B4-44A0-97FD-2A9A20BE2727}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1007" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="442" Top="692" Width="258" Height="138" Locked="true" FontSize="0" Guid="{7C959627-6F42-4EC7-AB0D-E1A9EC56121B}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2936" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="702" Top="692" Width="258" Height="138" Locked="true" FontSize="0" Guid="{11C75F80-E593-4119-AD8A-C10978F6DFAB}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1064" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="182" Top="692" Width="258" Height="258" Locked="true" FontSize="0" Guid="{F004BCAD-8B8C-4842-95A1-48551E3D4042}" ColumnsCount="1" Caption="Engine Protection" CaptionStrId="163" SortMode="0" BoldFont="true">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1154,1155,1626,1627,1630,1595,1578,1628,1587,1599,1634,1680,1681" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="2" Top="422" Width="178" Height="528" Locked="true" FontSize="0" Guid="{4E83C851-F5DD-44E1-879A-F85FB823042F}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3001,1004,1011,1078,1001" />
+						</DataIDGroups>
+					</View>
+					<View Type="Dial Gauge" Left="442" Top="422" Width="258" Height="268" Locked="true" FontSize="0" Guid="{434D9269-59C8-4F91-A109-28760D31E42D}" ManualConfig="true" GaugeMin="0.7" GaugeMax="1.2" YellowLine="2.2" RedLine="2.2" LowYellowLine="-0.3" LowRedLine="-0.3" SmallTicks="5" LargeTicks="10" DecPlaces="2" GaugeColor="16777002" HighQuality="true" ViewCaption="" MultiplierIndex="2">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3042" />
+						</DataIDGroups>
+					</View>
+					<View Type="Auto Settings" Left="1292" Top="2" Width="518" Height="418" Locked="true" FontSize="0" Guid="{22C845A5-E300-4FF1-9201-EA4B155A5AF1}" BaseCaption="1857" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="true" KeyRotation="false" HingedAxis="true" TableLockedToFocused="true" />
+					<View Type="Dial Gauge" Left="702" Top="422" Width="258" Height="268" Locked="true" FontSize="0" Guid="{F367A669-9AAB-4A31-AD4B-4101E9EF2C9A}" ManualConfig="true" GaugeMin="-100" GaugeMax="350" YellowLine="300" RedLine="300" LowYellowLine="-81" LowRedLine="-81" SmallTicks="5" LargeTicks="9" DecPlaces="0" GaugeColor="536870911" HighQuality="true" ViewCaption="Boost/Vac" MultiplierIndex="2">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1091" />
+						</DataIDGroups>
+					</View>
+					<View Type="Auto Settings" Left="442" Top="2" Width="848" Height="418" Locked="true" FontSize="0" Guid="{71D18288-1832-4615-A3E9-137A7539B818}" BaseCaption="1857" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Time Plot" Left="962" Top="422" Width="848" Height="528" Locked="true" FontSize="12" Guid="{6D7A7E48-5E65-4414-877F-2B8B520D3315}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Press F8 for Live Time Plot" CaptionStrId="0">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1091" DisplayGroup="1" />
+							<LogParameterViewInfo DataID="1078" DisplayGroup="2" />
+							<LogParameterViewInfo DataID="3040" DisplayGroup="3" />
+							<LogParameterViewInfo DataID="2936" DisplayGroup="3" />
+							<LogParameterViewInfo DataID="1064" DisplayGroup="4" />
+						</LogParameterViewInfos>
+						<TimePlot ShowOverlays="false" XAxisVisible="true" MarkersVisible="true" XScrollBarVisible="true" OffsetAxisVisible="true">
+							<PlotSurfaceGroup DisplayMode="0" YAxisVisible="true" YScrollBarVisible="false">
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+							</PlotSurfaceGroup>
+						</TimePlot>
+					</View>
+					<View Type="Auto Settings" Left="2" Top="2" Width="438" Height="418" Locked="true" FontSize="0" Guid="{306E8B21-6B3C-4593-9B8A-3F5DB2398BDF}" BaseCaption="721" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+				</Views>
+			</Page>
+			<Page Name="Idle" NameStrId="0" CurrentTableDataID="3810" CurrentSettingsView="{8FA3578B-4F04-44E7-8C07-96CED7A95B5B}">
+				<Views>
+					<View Type="Auto Settings" Left="2" Top="2" Width="398" Height="428" Locked="true" FontSize="0" Guid="{767547DF-9686-4076-90A7-CC6E499857C6}" BaseCaption="529" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Target Gauge" Left="402" Top="332" Width="908" Height="98" Locked="true" FontSize="0" Guid="{821843B7-7F07-4CF4-B5DF-54E61712162F}" ManualConfig="true" GaugeMin="0" GaugeMax="1500" YellowLine="6000" RedLine="8000" LowYellowLine="-1" LowRedLine="-1" SmallTicks="5" LargeTicks="10" DecPlaces="0" GaugeColor="4259648" HighQuality="true" ViewCaption="" MultiplierIndex="2">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1000,1305" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="2" Top="582" Width="208" Height="368" Locked="true" FontSize="0" Guid="{A8BF488D-1FB1-4F2E-B354-BB8D601D2767}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3405,3412,3413,3414,1783,1784" />
+						</DataIDGroups>
+					</View>
+					<View Type="Bar Gauge" Left="212" Top="582" Width="78" Height="368" Locked="true" FontSize="0" Guid="{D37F8A37-76DF-434A-94F5-744E47927E93}" ManualConfig="false" GaugeMin="-10" GaugeMax="150" YellowLine="103" RedLine="110" LowYellowLine="-11" LowRedLine="-11" SmallTicks="4" LargeTicks="5" DecPlaces="0" GaugeColor="2138367" HighQuality="true" ViewCaption="" MultiplierIndex="2">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1004" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="1312" Top="2" Width="318" Height="948" Locked="true" FontSize="0" Guid="{A8BF488D-1FB1-4F2E-B354-BB8D601D2767}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1000,1305,1315,1306,1307,1005,1078,1650,1001" />
+						</DataIDGroups>
+					</View>
+					<View Type="Auto Settings" Left="2" Top="432" Width="288" Height="148" Locked="true" FontSize="0" Guid="{42FD651C-DDA6-42AB-BE30-B81411E5D8E3}" BaseCaption="527" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Time Plot" Left="292" Top="432" Width="1018" Height="518" Locked="true" FontSize="12" Guid="{8F20EA34-D565-447F-820F-E13AFDFDDB8D}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Press F8 for Live Time Plot" CaptionStrId="0">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1001" DisplayGroup="1" />
+							<LogParameterViewInfo DataID="1004" DisplayGroup="2" />
+							<LogParameterViewInfo DataID="1011" DisplayGroup="2" />
+							<LogParameterViewInfo DataID="3040" DisplayGroup="3" />
+						</LogParameterViewInfos>
+						<TimePlot ShowOverlays="true" XAxisVisible="true" MarkersVisible="true" XScrollBarVisible="true" OffsetAxisVisible="true">
+							<PlotSurfaceGroup DisplayMode="0" YAxisVisible="true" YScrollBarVisible="true">
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="0.290697674418605" />
+								<PlotSurface Proportion="1.7093023255814" />
+								<PlotSurface Proportion="-1" />
+							</PlotSurfaceGroup>
+						</TimePlot>
+					</View>
+					<View Type="Auto Settings" Left="962" Top="222" Width="348" Height="108" Locked="true" FontSize="0" Guid="{207C2F57-5EB8-4352-A251-A12AB8C49184}" BaseCaption="617" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="402" Top="112" Width="908" Height="108" Locked="true" FontSize="0" Guid="{9ACFB806-AAB1-4867-B5D3-56F3572F5F3B}" BaseCaption="549" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="402" Top="2" Width="908" Height="108" Locked="true" FontSize="0" Guid="{17D32029-FAD2-4DA1-AB48-36536C90CC3B}" BaseCaption="546" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="402" Top="222" Width="558" Height="108" Locked="true" FontSize="0" Guid="{8FA3578B-4F04-44E7-8C07-96CED7A95B5B}" BaseCaption="3059" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+				</Views>
+			</Page>
+			<Page Name="Cold Start" NameStrId="0" CurrentTableDataID="2870" CurrentSettingsView="{00B4F648-9725-4AA2-8B5C-FA0147C9313A}">
+				<Views>
+					<View Type="Target Gauge" Left="932" Top="2" Width="678" Height="108" Locked="true" FontSize="0" Guid="{7F491734-29AD-4D66-8344-0A2FEE3A1490}" ManualConfig="true" GaugeMin="0.7" GaugeMax="1.3" YellowLine="2.3" RedLine="2.3" LowYellowLine="-0.3" LowRedLine="-0.3" SmallTicks="10" LargeTicks="6" DecPlaces="2" GaugeColor="12040119" HighQuality="true" ViewCaption="" MultiplierIndex="2">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3042,2936" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="1142" Top="112" Width="248" Height="218" Locked="true" FontSize="0" Guid="{4498DE2E-6CB5-4657-AB76-267129B96471}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3010,3056" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="1392" Top="112" Width="218" Height="218" Locked="true" FontSize="0" Guid="{4498DE2E-6CB5-4657-AB76-267129B96471}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3008,1004" />
+						</DataIDGroups>
+					</View>
+					<View Type="Auto Settings" Left="2" Top="552" Width="808" Height="108" Locked="true" FontSize="0" Guid="{82A00C40-E902-4297-8A40-2E5DB32736BE}" BaseCaption="2318" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="2" Top="332" Width="808" Height="108" Locked="true" FontSize="0" Guid="{A8B670FD-2B34-43A4-9C95-D1D3566FAC74}" BaseCaption="2322" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="2" Top="222" Width="928" Height="108" Locked="true" FontSize="0" Guid="{4DBA48AD-2231-48D1-AD24-293108B43597}" BaseCaption="2312" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="2" Top="112" Width="928" Height="108" Locked="true" FontSize="0" Guid="{37ED47DA-4A1B-4F13-A0AD-3B6594BC27AF}" BaseCaption="2320" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="2" Top="2" Width="928" Height="108" Locked="true" FontSize="0" Guid="{8159D791-5EC6-4391-9149-B443842B5294}" BaseCaption="3486" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Dial Gauge" Left="932" Top="112" Width="208" Height="218" Locked="true" FontSize="0" Guid="{FB6DB037-FAF6-47A7-8EB2-BF87C5B9C22C}" ManualConfig="true" GaugeMin="0" GaugeMax="2000" YellowLine="6000" RedLine="8000" LowYellowLine="-1" LowRedLine="-1" SmallTicks="5" LargeTicks="10" DecPlaces="0" GaugeColor="4259648" HighQuality="true" ViewCaption="" MultiplierIndex="2">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1000" />
+						</DataIDGroups>
+					</View>
+					<View Type="Auto Settings" Left="2" Top="662" Width="808" Height="288" Locked="true" FontSize="0" Guid="{A34019EE-18E8-4063-A211-B6DBEB8CB52A}" BaseCaption="3297" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Time Plot" Left="812" Top="332" Width="798" Height="618" Locked="true" FontSize="12" Guid="{7713FF19-39BD-49C6-8DBD-8D618C0D98B5}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Press F8 for Live Time Plot" CaptionStrId="0">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1001" DisplayGroup="1" />
+							<LogParameterViewInfo DataID="3040" DisplayGroup="2" />
+							<LogParameterViewInfo DataID="2936" DisplayGroup="2" />
+							<LogParameterViewInfo DataID="3010" DisplayGroup="3" />
+							<LogParameterViewInfo DataID="3056" DisplayGroup="4" />
+							<LogParameterViewInfo DataID="3008" DisplayGroup="5" />
+						</LogParameterViewInfos>
+						<TimePlot ShowOverlays="true" XAxisVisible="true" MarkersVisible="true" XScrollBarVisible="true" OffsetAxisVisible="true">
+							<PlotSurfaceGroup DisplayMode="0" YAxisVisible="true" YScrollBarVisible="true">
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+							</PlotSurfaceGroup>
+						</TimePlot>
+					</View>
+					<View Type="Auto Settings" Left="2" Top="442" Width="808" Height="108" Locked="true" FontSize="0" Guid="{00B4F648-9725-4AA2-8B5C-FA0147C9313A}" BaseCaption="2316" MenuLocked="false" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+				</Views>
+			</Page>
+			<Page Name="VVT" NameStrId="0" CurrentTableDataID="3805" CurrentSettingsView="{69BF6A88-BB8C-431C-9E9D-219ED4C1D4BC}">
+				<Views>
+					<View Type="Time Plot" Left="2" Top="602" Width="1098" Height="348" Locked="false" FontSize="12" Guid="{4EFC03B9-2D4E-4578-BFF5-F31F4AD0C169}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Time Plot" CaptionStrId="0">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2434" DisplayGroup="1" />
+							<LogParameterViewInfo DataID="2435" DisplayGroup="1" />
+							<LogParameterViewInfo DataID="2452" DisplayGroup="1" />
+							<LogParameterViewInfo DataID="2436" DisplayGroup="2" />
+							<LogParameterViewInfo DataID="2437" DisplayGroup="2" />
+							<LogParameterViewInfo DataID="2454" DisplayGroup="2" />
+							<LogParameterViewInfo DataID="2462" DisplayGroup="3" />
+							<LogParameterViewInfo DataID="2464" DisplayGroup="3" />
+						</LogParameterViewInfos>
+						<TimePlot ShowOverlays="true" XAxisVisible="true" MarkersVisible="true" XScrollBarVisible="true" OffsetAxisVisible="true">
+							<PlotSurfaceGroup DisplayMode="0" YAxisVisible="true" YScrollBarVisible="true">
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+							</PlotSurfaceGroup>
+						</TimePlot>
+					</View>
+					<View Type="Help Browser" Left="1102" Top="462" Width="538" Height="488" Locked="true" FontSize="0" Guid="{6C60EF33-5F90-40D9-809E-9DCB612EC07F}" />
+					<View Type="Digital Gauge" Left="1372" Top="2" Width="268" Height="458" Locked="true" FontSize="0" Guid="{6F6E79E8-3B3A-4A4E-9B2E-1647882334E4}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2434,2452,2436,2454,1014,1078,1000" />
+						</DataIDGroups>
+					</View>
+					<View Type="Auto Settings" Left="2" Top="2" Width="398" Height="248" Locked="true" FontSize="0" Guid="{C5843BC0-8B55-4465-8A04-C1B723EC19F6}" BaseCaption="452" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="2" Top="252" Width="398" Height="138" Locked="true" FontSize="0" Guid="{9B8CDABD-6BF7-42A5-82EE-190862A1AA00}" BaseCaption="4923" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="402" Top="2" Width="698" Height="298" Locked="true" FontSize="0" Guid="{933EA278-8CA6-468C-9B88-23321DBDDC5A}" BaseCaption="3436" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="402" Top="302" Width="698" Height="298" Locked="true" FontSize="0" Guid="{971A79FB-EA1F-456D-9055-E9134B7EC36D}" BaseCaption="3437" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="2" Top="392" Width="398" Height="208" Locked="true" FontSize="0" Guid="{69BF6A88-BB8C-431C-9E9D-219ED4C1D4BC}" BaseCaption="362" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Runtime Value List" Left="1102" Top="2" Width="268" Height="458" Locked="true" FontSize="0" Guid="{F386AE69-015F-4824-AE24-BD3E53151491}" ColumnsCount="1" Caption="VVT Diagnostics" CaptionStrId="0" SortMode="0" BoldFont="true">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1265,1266,1267,1268,1269,1262,1263,1264,1192,1193,1178,1179,1194,1195,1209,1210,2462,2463,2464,2465" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="Boost" NameStrId="0" CurrentTableDataID="1827" CurrentSettingsView="{17FC58A4-9666-40DA-8C12-84154DF8AFD1}">
+				<Views>
+					<View Type="Digital Gauge" Left="1432" Top="2" Width="198" Height="398" Locked="true" FontSize="0" Guid="{74065D72-A266-4EC8-887E-2535FCA97B93}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1000,2619,1001,1317" />
+						</DataIDGroups>
+					</View>
+					<View Type="Auto Settings" Left="2" Top="2" Width="298" Height="118" Locked="true" FontSize="0" Guid="{913587ED-9992-4E54-A60A-899E4C8C4853}" BaseCaption="1320" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="2" Top="122" Width="298" Height="278" Locked="true" FontSize="0" Guid="{A1E39CF3-1C64-4E6C-9317-88F0FD4B1515}" BaseCaption="1301" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="942" Top="2" Width="488" Height="398" Locked="true" FontSize="0" Guid="{37A81AE9-9689-4783-9C46-5EAB5675E3B2}" BaseCaption="3034" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="302" Top="2" Width="638" Height="398" Locked="true" FontSize="0" Guid="{C3725864-6586-41A4-9B8D-670F42D89328}" BaseCaption="2994" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="942" Top="402" Width="688" Height="108" Locked="true" FontSize="0" Guid="{408AA2CB-A098-46BB-969B-BA132F117068}" BaseCaption="1304" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="942" Top="512" Width="688" Height="108" Locked="true" FontSize="0" Guid="{A1A02489-1C22-48BD-B585-944ABC2CF8A0}" BaseCaption="1337" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="942" Top="622" Width="688" Height="108" Locked="true" FontSize="0" Guid="{479E1471-B707-4A50-83C9-2BBE01BDDBE0}" BaseCaption="1306" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="942" Top="732" Width="688" Height="108" Locked="true" FontSize="0" Guid="{75315999-AD98-4CF0-AEF4-8D658D772165}" BaseCaption="1336" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="942" Top="842" Width="388" Height="108" Locked="true" FontSize="0" Guid="{B8CF2A1A-6F99-4D44-9EEB-6D068510F694}" BaseCaption="1341" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Time Plot" Left="2" Top="402" Width="938" Height="548" Locked="true" FontSize="12" Guid="{B297F30E-C1BB-4199-A326-1B404F734615}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Press F8 for Live Time Plot" CaptionStrId="0">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1078" DisplayGroup="1" />
+							<LogParameterViewInfo DataID="1091" DisplayGroup="2" />
+							<LogParameterViewInfo DataID="1001" DisplayGroup="3" />
+							<LogParameterViewInfo DataID="1317" DisplayGroup="3" />
+							<LogParameterViewInfo DataID="2619" DisplayGroup="4" />
+							<LogParameterViewInfo DataID="1316" DisplayGroup="5" />
+							<LogParameterViewInfo DataID="1327" DisplayGroup="6" />
+							<LogParameterViewInfo DataID="1326" DisplayGroup="6" />
+							<LogParameterViewInfo DataID="1325" DisplayGroup="6" />
+						</LogParameterViewInfos>
+						<TimePlot ShowOverlays="true" XAxisVisible="true" MarkersVisible="true" XScrollBarVisible="true" OffsetAxisVisible="true">
+							<PlotSurfaceGroup DisplayMode="0" YAxisVisible="true" YScrollBarVisible="true">
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+							</PlotSurfaceGroup>
+						</TimePlot>
+					</View>
+					<View Type="Auto Settings" Left="1332" Top="842" Width="298" Height="108" Locked="true" FontSize="0" Guid="{17FC58A4-9666-40DA-8C12-84154DF8AFD1}" BaseCaption="1338" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+				</Views>
+			</Page>
+			<Page Name="E-Throttle" NameStrId="0" CurrentTableDataID="3810" CurrentSettingsView="{3CDB1A03-19E7-404B-989A-24007CE8F69A}">
+				<Views>
+					<View Type="Digital Gauge" Left="2" Top="762" Width="208" Height="168" Locked="true" FontSize="0" Guid="{9C4DCEB6-A1FF-4BB7-918D-F13DD4676212}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1650,1654" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="212" Top="762" Width="208" Height="168" Locked="true" FontSize="0" Guid="{B4665D3F-5556-41B4-AB56-7725D77A6256}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1078,1646" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="422" Top="762" Width="198" Height="168" Locked="true" FontSize="0" Guid="{D716FB38-7467-457A-A4EC-55AB53843A66}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1699,1700" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="622" Top="762" Width="418" Height="168" Locked="true" FontSize="0" Guid="{6DCAC0AB-1382-459D-978F-4B49D5D49B0E}" ColumnsCount="2" Caption="Raw AN Voltages" CaptionStrId="0" SortMode="0" BoldFont="true">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1334,1335,1336,1337,1338,1339,1355,1356,1357,1358,1359,1360,1361,1362,1363,1364" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="1042" Top="2" Width="248" Height="328" Locked="true" FontSize="0" Guid="{B34B8606-95C7-43BC-9DAA-19A2682FEAF3}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1702,2144,2055,1599" />
+						</DataIDGroups>
+					</View>
+					<View Type="Auto Settings" Left="1292" Top="2" Width="328" Height="328" Locked="true" FontSize="0" Guid="{3FC585C5-8854-42A6-B760-BBF486DBB54A}" BaseCaption="5475" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="1042" Top="332" Width="578" Height="388" Locked="true" FontSize="0" Guid="{8735AD13-DBDA-46A6-930A-83044347C4B4}" BaseCaption="3024" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="1342" Top="722" Width="278" Height="208" Locked="true" FontSize="0" Guid="{3CDB1A03-19E7-404B-989A-24007CE8F69A}" BaseCaption="1111" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Auto Settings" Left="1042" Top="722" Width="298" Height="208" Locked="true" FontSize="0" Guid="{F03EA34E-A627-4A94-87D7-910C41B1BB89}" BaseCaption="5465" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Time Plot" Left="2" Top="2" Width="1038" Height="758" Locked="true" FontSize="12" Guid="{837E099F-8B78-4AB2-A3BD-8AE17CC31D45}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Press F8 for Live Time Plot" CaptionStrId="0">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1646" DisplayGroup="1" />
+							<LogParameterViewInfo DataID="1078" DisplayGroup="1" />
+							<LogParameterViewInfo DataID="1653" DisplayGroup="1" />
+							<LogParameterViewInfo DataID="1650" DisplayGroup="2" />
+							<LogParameterViewInfo DataID="1654" DisplayGroup="2" />
+							<LogParameterViewInfo DataID="1700" DisplayGroup="3" />
+							<LogParameterViewInfo DataID="1699" DisplayGroup="3" />
+							<LogParameterViewInfo DataID="1701" DisplayGroup="3" />
+							<LogParameterViewInfo DataID="1659" DisplayGroup="4" />
+							<LogParameterViewInfo DataID="1697" DisplayGroup="5" />
+							<LogParameterViewInfo DataID="1707" DisplayGroup="5" />
+							<LogParameterViewInfo DataID="1698" DisplayGroup="6" />
+							<LogParameterViewInfo DataID="1599" DisplayGroup="7" />
+						</LogParameterViewInfos>
+						<TimePlot ShowOverlays="true" XAxisVisible="true" MarkersVisible="true" XScrollBarVisible="true" OffsetAxisVisible="true">
+							<PlotSurfaceGroup DisplayMode="0" YAxisVisible="true" YScrollBarVisible="true">
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+							</PlotSurfaceGroup>
+						</TimePlot>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="Knock" NameStrId="0" CurrentTableDataID="3855" CurrentSettingsView="{BB47DA6F-C3EA-4F5F-AADB-5C4FE37FD9A6}">
+				<Views>
+					<View Type="Digital Gauge" Left="1482" Top="2" Width="138" Height="608" Locked="true" FontSize="0" Guid="{6F893076-4B20-41AE-941F-0E146ADF62EF}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2278,2279,2280,2281,2282,2283,2284,2285" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="1292" Top="722" Width="328" Height="98" Locked="true" FontSize="0" Guid="{157FD897-32E1-43E5-A68F-44817155E3CC}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1098" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="942" Top="612" Width="348" Height="318" Locked="true" FontSize="0" Guid="{C3EE867B-35FB-428B-BC33-CA5393FF8D57}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1091,1064" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="1292" Top="822" Width="328" Height="108" Locked="true" FontSize="0" Guid="{78D4D7A7-0C43-4E8F-9CD5-917AAB61F14D}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2268" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="1292" Top="2" Width="188" Height="608" Locked="true" FontSize="0" Guid="{C1412A22-DAB9-4AB0-AAD5-1BCE9CDBEECB}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1369,1370,1371,1372,1373,1374,1375,1376" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="1292" Top="612" Width="188" Height="108" Locked="true" FontSize="0" Guid="{D651D40B-EEC9-4FE5-8DDF-9FFB0916BB90}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1011" />
+						</DataIDGroups>
+					</View>
+					<View Type="Digital Gauge" Left="1482" Top="612" Width="138" Height="108" Locked="true" FontSize="0" Guid="{F4DD8F8F-A88F-4F33-B1B1-FE89E63C98F5}">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2397" />
+						</DataIDGroups>
+					</View>
+					<View Type="Auto Settings" Left="2" Top="2" Width="328" Height="928" Locked="true" FontSize="0" Guid="{5B2FF6F8-D118-4E07-8255-4DCF575D8C57}" BaseCaption="92" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="Time Plot" Left="332" Top="2" Width="958" Height="608" Locked="true" FontSize="12" Guid="{72960254-8F9F-46DC-8D7F-86811DAC1DB2}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Press F8 for Live Time Plot" CaptionStrId="0">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1001" DisplayGroup="1" />
+							<LogParameterViewInfo DataID="1078" DisplayGroup="2" />
+							<LogParameterViewInfo DataID="1685" DisplayGroup="3" />
+							<LogParameterViewInfo DataID="1369" DisplayGroup="4" />
+							<LogParameterViewInfo DataID="1370" DisplayGroup="4" />
+							<LogParameterViewInfo DataID="1371" DisplayGroup="4" />
+							<LogParameterViewInfo DataID="1372" DisplayGroup="4" />
+							<LogParameterViewInfo DataID="1373" DisplayGroup="4" />
+							<LogParameterViewInfo DataID="1374" DisplayGroup="4" />
+							<LogParameterViewInfo DataID="1375" DisplayGroup="4" />
+							<LogParameterViewInfo DataID="1376" DisplayGroup="4" />
+							<LogParameterViewInfo DataID="1098" DisplayGroup="4" />
+							<LogParameterViewInfo DataID="2278" DisplayGroup="5" />
+							<LogParameterViewInfo DataID="2279" DisplayGroup="5" />
+							<LogParameterViewInfo DataID="2280" DisplayGroup="5" />
+							<LogParameterViewInfo DataID="2281" DisplayGroup="5" />
+							<LogParameterViewInfo DataID="2282" DisplayGroup="5" />
+							<LogParameterViewInfo DataID="2283" DisplayGroup="5" />
+							<LogParameterViewInfo DataID="2284" DisplayGroup="5" />
+							<LogParameterViewInfo DataID="2285" DisplayGroup="5" />
+						</LogParameterViewInfos>
+						<TimePlot ShowOverlays="true" XAxisVisible="true" MarkersVisible="true" XScrollBarVisible="true" OffsetAxisVisible="true">
+							<PlotSurfaceGroup DisplayMode="0" YAxisVisible="true" YScrollBarVisible="true">
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="0.663551401869159" />
+								<PlotSurface Proportion="0.696629213483146" />
+								<PlotSurface Proportion="0.842696629213483" />
+								<PlotSurface Proportion="1.50561797752809" />
+								<PlotSurface Proportion="1.31460674157303" />
+							</PlotSurfaceGroup>
+						</TimePlot>
+					</View>
+					<View Type="Auto Settings" Left="332" Top="612" Width="608" Height="318" Locked="true" FontSize="0" Guid="{BB47DA6F-C3EA-4F5F-AADB-5C4FE37FD9A6}" BaseCaption="3022" MenuLocked="false" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+				</Views>
+			</Page>
+			<Page Name="Mixture Map" NameStrId="4271" CurrentTableDataID="2365" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Mixture Map" Left="2" Top="2" Width="1178" Height="938" Locked="true" FontSize="12" Guid="{A767950B-B719-4CFE-95AC-DDADA8006E43}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Mixture Map (Fuel Table 1)" CaptionStrId="0" FuelTable="2365" RPMSeriesDataID="1000" LoadSeriesDataID="1091" Load2SeriesDataID="1091" MixtureSeriesDataID="3040" CondFilter1SeriesDataID="0" CondFilter2SeriesDataID="0" CondFilter3SeriesDataID="0" DeltaFilter1SeriesDataID="0" DeltaFilter2SeriesDataID="0" DeltaFilter3SeriesDataID="0" Cond1Greater="false" Cond2Greater="false" Cond3Greater="false" Delta1Greater="false" Delta2Greater="false" Delta3Greater="false" Cond1Enabled="false" Cond2Enabled="false" Cond3Enabled="false" Delta1Enabled="false" Delta2Enabled="false" Delta3Enabled="false" ZoneAreaEnabled="true" MinSamplesEnabled="true" Cond1Value="0" Cond2Value="0" Cond3Value="0" Delta1Value="0" Delta2Value="0" Delta3Value="0" ActiveZoneArea="50" MinSamples="10" ShowTarget="true" ShowActual="true" ShowSamples="true" ShowError="true" AbsolueError="0.27">
+						<LogParameterViewInfos />
+					</View>
+					<View Type="Auto Settings" Left="1182" Top="2" Width="688" Height="438" Locked="true" FontSize="0" Guid="{4AD9F864-5266-42F2-A8CF-2B4B47996975}" BaseCaption="1854" MenuLocked="true" SnakeTrail="true" GhostBox="false" ColourGradient="false" GraphDisplay="false" KeyRotation="false" HingedAxis="false" TableLockedToFocused="false" />
+					<View Type="XY Plot" Left="1182" Top="442" Width="688" Height="498" Locked="true" FontSize="12" Guid="{B0D67889-D59A-4680-A43E-3353F9925CE0}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Lambda Vs RPM. Red = WOT. Green = Cruise" CaptionStrId="0">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="3042" DisplayGroup="0" />
+						</LogParameterViewInfos>
+						<XYPlot ShowOverlays="true" XAxisParameterDataID="1000" ColorRangeParameterDataID="1078" UseColorRange="true" ManualRange="true" ManualMin="0" ManualMax="8000" ShowColorLegend="true" ShowLines="false" LineWidth="1" ShowPoints="true" PointSize="2" PointStyle="4">
+							<PlotSurfaceGroup DisplayMode="0" ColumnCount="-1" />
+							<ColorRange Name="Unnamed">
+								<ColorRanges>
+									<ColorSpan LowerBound="0" UpperBound="10" Color="65280" />
+									<ColorSpan LowerBound="10" UpperBound="20" Color="65331" />
+									<ColorSpan LowerBound="20" UpperBound="30" Color="65382" />
+									<ColorSpan LowerBound="30" UpperBound="40" Color="65433" />
+									<ColorSpan LowerBound="40" UpperBound="50" Color="65484" />
+									<ColorSpan LowerBound="50" UpperBound="60" Color="16711680" />
+									<ColorSpan LowerBound="60" UpperBound="70" Color="16711680" />
+									<ColorSpan LowerBound="70" UpperBound="80" Color="16711680" />
+									<ColorSpan LowerBound="80" UpperBound="90" Color="16711680" />
+									<ColorSpan LowerBound="90" UpperBound="100" Color="255" />
+								</ColorRanges>
+							</ColorRange>
+						</XYPlot>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="General Log" NameStrId="0" CurrentTableDataID="-1" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Time Plot" Left="2" Top="2" Width="1368" Height="818" Locked="true" FontSize="12" Guid="{D3FAA7E6-1F58-49A8-A9F0-8F317BCB3AB1}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Time Plot" CaptionStrId="0">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1001" DisplayGroup="1" />
+							<LogParameterViewInfo DataID="1091" DisplayGroup="1" />
+							<LogParameterViewInfo DataID="1078" DisplayGroup="2" />
+							<LogParameterViewInfo DataID="2936" DisplayGroup="3" />
+							<LogParameterViewInfo DataID="3040" DisplayGroup="3" />
+							<LogParameterViewInfo DataID="2968" DisplayGroup="4" />
+							<LogParameterViewInfo DataID="2967" DisplayGroup="4" />
+							<LogParameterViewInfo DataID="2398" DisplayGroup="5" />
+							<LogParameterViewInfo DataID="1081" DisplayGroup="6" />
+							<LogParameterViewInfo DataID="1680" DisplayGroup="7" />
+							<LogParameterViewInfo DataID="1681" DisplayGroup="7" />
+							<LogParameterViewInfo DataID="1203" DisplayGroup="8" />
+						</LogParameterViewInfos>
+						<TimePlot ShowOverlays="true" XAxisVisible="true" MarkersVisible="true" XScrollBarVisible="true" OffsetAxisVisible="true">
+							<PlotSurfaceGroup DisplayMode="0" YAxisVisible="true" YScrollBarVisible="true">
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+								<PlotSurface Proportion="-1" />
+							</PlotSurfaceGroup>
+						</TimePlot>
+					</View>
+					<View Type="Parameter List" Left="1372" Top="2" Width="248" Height="958" Locked="true" FontSize="12" Guid="{60952C25-FCEF-41C3-AAD3-C7546B72183D}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Parameter List" CaptionStrId="0" ColumnWidths="80,105,55">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1038" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1153" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1157" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1159" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1160" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2434" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2436" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2435" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2437" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1007" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2392" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2395" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2396" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2397" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2576" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2577" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="3025" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2918" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="3038" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2972" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="3001" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="3008" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="3010" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="3056" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2936" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="3040" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="3042" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1305" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1306" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1315" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="3412" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="3413" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="3414" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="3419" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2593" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2594" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2595" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2596" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2597" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2041" DisplayGroup="0" />
+						</LogParameterViewInfos>
+					</View>
+					<View Type="Parameter List" Left="1622" Top="2" Width="258" Height="958" Locked="true" FontSize="12" Guid="{E30F153F-FA33-48F9-9E16-6E49E0BAEA99}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Parameter List" CaptionStrId="0" ColumnWidths="80,106,63">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="2541" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2542" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2543" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2544" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2545" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2546" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2547" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2548" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2549" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="2550" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1163" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1164" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1165" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1166" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1167" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1168" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1169" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1170" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1052" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1053" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1054" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1055" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1334" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1335" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1336" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1337" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1338" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1339" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1355" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1356" DisplayGroup="0" />
+							<LogParameterViewInfo DataID="1357" DisplayGroup="0" />
+						</LogParameterViewInfos>
+					</View>
+					<View Type="Navigator" Left="0" Top="820" Width="1372" Height="142" Locked="true" FontSize="12" Guid="{5D0B5140-850A-48D4-9CFD-C619029C2A61}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Navigator" CaptionStrId="0">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0" />
+						</LogParameterViewInfos>
+						<Navigator ShowOverlays="false" XAxisVisible="true" MarkersVisible="true" XScrollBarVisible="false" OffsetAxisVisible="true">
+							<PlotSurfaceGroup DisplayMode="0" YAxisVisible="false" YScrollBarVisible="false">
+								<PlotSurface Proportion="-1" />
+							</PlotSurfaceGroup>
+						</Navigator>
+					</View>
+				</Views>
+			</Page>
+		</Pages>
+	</ViewLayout>
+</LinkStorage>

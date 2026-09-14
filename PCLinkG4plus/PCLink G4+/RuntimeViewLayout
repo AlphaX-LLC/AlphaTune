@@ -1,0 +1,511 @@
+<?xml version="1.0"?>
+<LinkStorage Version="100" Type=".llf">
+	<ViewLayout>
+		<Pages SelectedPage="Digital">
+			<Page Name="Fuel" NameStrId="37" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Runtime Value List" Left="532" Top="242" Width="168" Height="128" Locked="false" FontSize="0" Guid="{18BB99C3-5287-41CF-B369-A51C246C5B9B}" ColumnsCount="1" Caption="Closed Loop Lambda" CaptionStrId="1174" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2395,2399,2392,2400" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="392" Top="242" Width="138" Height="128" Locked="false" FontSize="0" Guid="{60D90F27-F013-42C8-9778-765E835107A9}" ColumnsCount="1" Caption="Fuel Auxiliary" CaptionStrId="5064" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2856,2857,2858,2859" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="222" Top="242" Width="168" Height="128" Locked="false" FontSize="0" Guid="{DA1DA3B4-6207-484E-B901-226967969FFC}" ColumnsCount="1" Caption="Fuel Startup Trim" CaptionStrId="5062" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2969,3010,3056,3008,3001" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="242" Width="218" Height="128" Locked="false" FontSize="0" Guid="{5678538D-9B50-408D-85E0-499E257367C6}" ColumnsCount="1" Caption="Fuel Staged" CaptionStrId="5060" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3146,2972,2983,1096" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="222" Top="2" Width="168" Height="238" Locked="false" FontSize="0" Guid="{BDD5CD30-5DA3-4949-A5C8-5D7298932ED6}" ColumnsCount="1" Caption="Fuel Trims" CaptionStrId="5061" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3038,2895,2392,3068,3069,3070,2980,3118,3110,2892,3063,2918" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="392" Top="2" Width="138" Height="238" Locked="false" FontSize="0" Guid="{98F49EA5-D4A7-4173-B4C2-0C7B7BFAF428}" ColumnsCount="1" Caption="Fuel Cyl Trims" CaptionStrId="5063" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2884,2885,2886,2887,2888,2889,2890,2891" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="532" Top="2" Width="168" Height="238" Locked="false" FontSize="0" Guid="{86F05C96-5E6F-4565-AAC1-B05E626557BF}" ColumnsCount="1" Caption="Fuel Status" CaptionStrId="5065" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2576,2577,1635,2111,1622,2898,2897,2896" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="2" Width="218" Height="238" Locked="false" FontSize="0" Guid="{A27922AC-25E1-49A8-A23B-0C48372EDB3F}" ColumnsCount="1" Caption="Fuel Main" CaptionStrId="782" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3025,3026,1007,2968,2967,3131,1083,2936,3114,3040,3041,3042" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="Ignition" NameStrId="30" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Runtime Value List" Left="532" Top="2" Width="168" Height="368" Locked="false" FontSize="0" Guid="{161C8ACB-69F8-4FDF-9151-3AD845509997}" ColumnsCount="1" Caption="Ignition Status" CaptionStrId="5069" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2578,2579,1628" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="362" Top="2" Width="168" Height="368" Locked="false" FontSize="0" Guid="{AACA187F-0E65-4B72-A32B-447E6B6540F9}" ColumnsCount="1" Caption="Ignition Knock Trims" CaptionStrId="5068" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2278,2279,2280,2281,2282,2283,2284,2285" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="182" Top="2" Width="178" Height="368" Locked="false" FontSize="0" Guid="{2B580C68-CB57-4504-A67E-502FDBE7F9C4}" ColumnsCount="1" Caption="Ignition Trims" CaptionStrId="5067" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1395,1396,1450,1443,1065,1391,1404,1403,1406,1002,1003,1849" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="2" Width="178" Height="168" Locked="false" FontSize="0" Guid="{54E8FA11-9808-43D0-9B7C-87A2B6F8B2BD}" ColumnsCount="1" Caption="Ignition Main" CaptionStrId="721" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1064,1048,1049,1203" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="172" Width="178" Height="198" Locked="false" FontSize="0" Guid="{9BD15308-1997-474D-91C6-DFC825C9CE27}" ColumnsCount="1" Caption="Ignition Cyl Trims" CaptionStrId="5066" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2529,2530,2531,2532,2533,2534,2535,2536" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="Auxiliary" NameStrId="2420" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Runtime Value List" Left="542" Top="2" Width="158" Height="158" Locked="true" FontSize="0" Guid="{EEA11865-31CB-4410-B3FE-BC915AEA7DE9}" ColumnsCount="1" Caption="Auxiliary Data" CaptionStrId="5075" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1999,2144,3374,1023" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="2" Width="188" Height="368" Locked="true" FontSize="0" Guid="{B237B993-622A-459B-8558-F7BDD7CBE5E5}" ColumnsCount="1" Caption="Auxiliary Outputs" CaptionStrId="159" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3225,3226,3227,3228,3229,3230,3231,3232,3233,3234,3375,3376,3377,3378,3379,3380,1034,1035,1036,1037" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="372" Top="2" Width="168" Height="368" Locked="true" FontSize="0" Guid="{E13C0B6C-8807-47D0-AD8F-02A8FDBD32EF}" ColumnsCount="1" Caption="Auxiliary Ignition" CaptionStrId="5073" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3430,3431,3432,3433,3434,3435,3436,3437" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="192" Top="2" Width="178" Height="368" Locked="true" FontSize="0" Guid="{C48D2599-73BD-424D-93FC-0EFDF5CDDDCA}" ColumnsCount="1" Caption="Auxiliary Fuel" CaptionStrId="5072" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3422,3423,3424,3425,3426,3427,3428,3429" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="542" Top="162" Width="158" Height="208" Locked="true" FontSize="0" Guid="{EEA11865-31CB-4410-B3FE-BC915AEA7DE9}" ColumnsCount="1" Caption="Auxiliary Virtual" CaptionStrId="5071" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3236,3237,3238,3239,3240,3032,3033,3036" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="Aux Functions" NameStrId="5497" CurrentTableDataID="-1" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Runtime Value List" Left="242" Top="222" Width="228" Height="148" Locked="true" FontSize="0" Guid="{3C1B9EE5-027B-4D2A-9B04-271FE89CF562}" ColumnsCount="1" Caption="Engine Fan" CaptionStrId="2364" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3412,3413,3414" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="2" Width="238" Height="218" Locked="true" FontSize="0" Guid="{EEA11865-31CB-4410-B3FE-BC915AEA7DE9}" ColumnsCount="1" Caption="Boost Control" CaptionStrId="1299" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1317,1316,1330,1329,1331,1327,1326,1325,2618,2619" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="222" Width="238" Height="148" Locked="true" FontSize="0" Guid="{EEA11865-31CB-4410-B3FE-BC915AEA7DE9}" ColumnsCount="1" Caption="Idle Speed" CaptionStrId="5070" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1305,1306,1315,1307" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="472" Top="222" Width="228" Height="148" Locked="true" FontSize="0" Guid="{EEA11865-31CB-4410-B3FE-BC915AEA7DE9}" ColumnsCount="1" Caption="Timers" CaptionStrId="5076" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2004,2005,1714,1715" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="472" Top="2" Width="228" Height="218" Locked="true" FontSize="0" Guid="{EEA11865-31CB-4410-B3FE-BC915AEA7DE9}" ColumnsCount="1" Caption="Auxiliary Data" CaptionStrId="5075" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1342,1354" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="242" Top="2" Width="228" Height="218" Locked="true" FontSize="0" Guid="{3C1B9EE5-027B-4D2A-9B04-271FE89CF562}" ColumnsCount="1" Caption="AC Clutch Control" CaptionStrId="2584" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3405,3419,3410,3411" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="Digital" NameStrId="4779" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Runtime Value List" Left="452" Top="2" Width="248" Height="368" Locked="true" FontSize="0" Guid="{3F5DEE47-9B02-4FCB-AD7B-5C9339354DB2}" ColumnsCount="1" Caption="Digital Input Pins" CaptionStrId="5079" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2541,2542,2543,2544,2545,2546,2547,2548,2549,2550,2551,2552,2599,2600,2601,2602" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="2" Width="218" Height="368" Locked="true" FontSize="0" Guid="{0BE70C28-25F7-4EB4-AE77-A78B7FECE55A}" ColumnsCount="1" Caption="Digital Frequency" CaptionStrId="5078" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1163,1164,1165,1166,1167,1168,1169,1170,1145,1146,1147,1148,1149,1150" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="222" Top="2" Width="228" Height="368" Locked="true" FontSize="0" Guid="{0BE70C28-25F7-4EB4-AE77-A78B7FECE55A}" ColumnsCount="1" Caption="Digital Frequency" CaptionStrId="5078" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1172,1173,1174,1175,1176,1177,1190,1191,1774,1775,1776,1777,1778,1779" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="Analog" NameStrId="4780" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Runtime Value List" Left="462" Top="2" Width="238" Height="98" Locked="true" FontSize="0" Guid="{D8315E88-014A-433C-B98D-5B18D10F114B}" ColumnsCount="1" Caption="Analog Data - Temperature" CaptionStrId="5083" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1052,1053,1054,1055" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="462" Top="102" Width="238" Height="98" Locked="true" FontSize="0" Guid="{5A88A842-82E4-4354-B7C8-7E3B00A431F7}" ColumnsCount="1" Caption="Analog Status - Temperature" CaptionStrId="5085" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2062,2063,2064,2065" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="462" Top="202" Width="238" Height="68" Locked="true" FontSize="0" Guid="{5A88A842-82E4-4354-B7C8-7E3B00A431F7}" ColumnsCount="1" Caption="Thermocouple" CaptionStrId="5436" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1024,1025" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="462" Top="272" Width="238" Height="98" Locked="true" FontSize="0" Guid="{6B08BB2A-9AA1-4559-93D7-264C105C01EC}" ColumnsCount="1" Caption="Analog Outputs" CaptionStrId="5623" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3195,3196,3197,3198" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="232" Top="2" Width="228" Height="368" Locked="true" FontSize="0" Guid="{5A88A842-82E4-4354-B7C8-7E3B00A431F7}" ColumnsCount="1" Caption="Analog Status - Voltage" CaptionStrId="5084" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2070,2071,2072,2073,2074,2075,2076,2077,2078,2079,2068,2069,2113,2114,2115,2116" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="2" Width="228" Height="368" Locked="true" FontSize="0" Guid="{D8315E88-014A-433C-B98D-5B18D10F114B}" ColumnsCount="1" Caption="Analog Data - Voltage" CaptionStrId="5082" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1334,1335,1336,1337,1338,1339,1355,1356,1357,1358,1359,1360,1361,1362,1363,1364" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="General" NameStrId="3828" CurrentTableDataID="-1" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Runtime Value List" Left="2" Top="2" Width="218" Height="368" Locked="true" FontSize="0" Guid="{19326440-1E4B-4DF1-92DD-FD5950F652AD}" ColumnsCount="1" Caption="General" CaptionStrId="3828" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1000,1001,1091,1004,1011,1078,1646,1650,1654,1051,1075,1081,1686,1685,1012,1014,1013" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="222" Top="2" Width="228" Height="368" Locked="true" FontSize="0" Guid="{D58B9BEB-D1DA-4A74-965B-CA9487BA22E1}" ColumnsCount="1" Caption="DI Internal Status" CaptionStrId="5077" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1270,1780,1781,1782,1783,1784,1785,1786,1787,1788,1789,1790,1791,1795,1796,1797,1798" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="452" Top="252" Width="248" Height="118" Locked="true" FontSize="0" Guid="{3B4EB7CD-D881-40BB-8F17-5B64AEE1EC78}" ColumnsCount="1" Caption="Engine" CaptionStrId="3866" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1007,2967,1064" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="452" Top="132" Width="248" Height="118" Locked="true" FontSize="0" Guid="{CFBD1029-3A98-4AF3-89C2-0D6D71430A70}" ColumnsCount="1" Caption="Chassis and Body" CaptionStrId="46" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2587,1462,1463" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="452" Top="2" Width="248" Height="128" Locked="true" FontSize="0" Guid="{E6038193-B5A3-4625-B2AF-4F125E315E9E}" ColumnsCount="1" Caption="ECU Status" CaptionStrId="75" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1162,1186,2575,1722" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="Triggers/Limits" NameStrId="4781" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Runtime Value List" Left="2" Top="2" Width="178" Height="368" Locked="true" FontSize="0" Guid="{5F6FEAEE-EC6D-4CF2-ADE8-3DF460747B34}" ColumnsCount="1" Caption="Trigger Data" CaptionStrId="5086" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1000,1153,2092,2093,1158" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="182" Top="2" Width="178" Height="368" Locked="true" FontSize="0" Guid="{EBECC78C-DC27-4235-B016-2700AD475DE4}" ColumnsCount="1" Caption="Limit Data" CaptionStrId="5087" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1154,1155,1402" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="532" Top="2" Width="168" Height="368" Locked="true" FontSize="0" Guid="{99DC098E-F3E8-41B7-8F35-70EFE01CC5C6}" ColumnsCount="1" Caption="Limit Status" CaptionStrId="5089" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1626,1627,1630,1595,1578,1631,1633,1634,1600,1628,1599,1587,1622,1586" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="362" Top="202" Width="168" Height="168" Locked="true" FontSize="0" Guid="{99DC098E-F3E8-41B7-8F35-70EFE01CC5C6}" ColumnsCount="1" Caption="Engine Protection" CaptionStrId="163" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1680,1681,2333,1354" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="362" Top="2" Width="168" Height="198" Locked="true" FontSize="0" Guid="{DF195738-F26C-4D16-AE3E-04A633FABBF5}" ColumnsCount="1" Caption="Trigger Status" CaptionStrId="5088" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1159,1160,1161,1157" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="MotorSport" NameStrId="165" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Runtime Value List" Left="482" Top="2" Width="218" Height="368" Locked="true" FontSize="0" Guid="{FCE1E41A-67CC-4A9C-9C01-E4C756B39F66}" ColumnsCount="1" Caption="Gear Shift Control" CaptionStrId="654" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2041,2048,2049,1404,3063,1681,2089,1887,2587,2607" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="2" Width="238" Height="198" Locked="true" FontSize="0" Guid="{FBA0C4B1-87B1-46E5-BC07-20E562470C83}" ColumnsCount="1" Caption="Anti-Lag" CaptionStrId="1055" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1443,3068,1152,2593,2595,2596,2597" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="242" Top="2" Width="238" Height="198" Locked="true" FontSize="0" Guid="{50F62E62-945D-4EDC-A8A6-0C6601AFBC76}" ColumnsCount="1" Caption="Launch Control" CaptionStrId="1990" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1450,3069,1634,2594" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="242" Top="202" Width="238" Height="168" Locked="true" FontSize="0" Guid="{009C66E8-0A33-495A-B173-0F88410EBF67}" ColumnsCount="1" Caption="Accelerometer" CaptionStrId="5447" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1027,1026,1028" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="202" Width="238" Height="168" Locked="true" FontSize="0" Guid="{6B2A3D1F-42DC-498B-A0AA-7F589B3BB646}" ColumnsCount="1" Caption="Traction Control" CaptionStrId="946" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2835,2839,1586,1406,2662" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="E-Throttle" NameStrId="2246" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Runtime Value List" Left="2" Top="2" Width="228" Height="128" Locked="true" FontSize="0" Guid="{090D3FD9-FA97-4D56-9BC2-BCA3DD947D43}" ColumnsCount="1" Caption="Accelerator Position Sensor" CaptionStrId="5465" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1650,1654,1701" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="472" Top="2" Width="228" Height="128" Locked="false" FontSize="0" Guid="{090D3FD9-FA97-4D56-9BC2-BCA3DD947D43}" ColumnsCount="1" Caption="Throttle Position Sensor 2" CaptionStrId="5466" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1072,1073,1066,1067" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="232" Top="2" Width="238" Height="128" Locked="true" FontSize="0" Guid="{090D3FD9-FA97-4D56-9BC2-BCA3DD947D43}" ColumnsCount="1" Caption="Throttle Position Sensor" CaptionStrId="1111" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1078,1646,1699,1700,1663" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="132" Width="228" Height="238" Locked="true" FontSize="0" Guid="{21E89B86-7F5A-4083-B737-0FA0D10E5DF6}" ColumnsCount="1" Caption="Cruise Control" CaptionStrId="4933" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2608,2606,1462,2609,2610,2611,2612" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="232" Top="132" Width="238" Height="238" Locked="true" FontSize="0" Guid="{090D3FD9-FA97-4D56-9BC2-BCA3DD947D43}" ColumnsCount="1" Caption="E-Throttle 1" CaptionStrId="5461" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1698,1697,1707,1653,1659,1702,2089" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="472" Top="242" Width="228" Height="128" Locked="true" FontSize="0" Guid="{78BEEAA8-CAAF-473F-87B2-887E0A5DC8A3}" ColumnsCount="1" Caption="E-Throttle Status" CaptionStrId="5096" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1599,1315,1162" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="472" Top="132" Width="228" Height="108" Locked="true" FontSize="0" Guid="{090D3FD9-FA97-4D56-9BC2-BCA3DD947D43}" ColumnsCount="1" Caption="E-Throttle 2" CaptionStrId="5460" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1068,1069" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="Knock" NameStrId="3567" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Runtime Value List" Left="2" Top="2" Width="168" Height="368" Locked="true" FontSize="0" Guid="{13DD2BE8-47CD-4A6A-9B76-0A2A70BA2D4A}" ColumnsCount="1" Caption="Knock Levels" CaptionStrId="5097" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1369,1370,1371,1372,1373,1374,1375,1376,1094,1098" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="172" Top="2" Width="168" Height="368" Locked="true" FontSize="0" Guid="{6F141C72-3B8E-4748-9B6A-31F097942408}" ColumnsCount="1" Caption="Knock Counters" CaptionStrId="5098" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1377,1378,1379,1380,1381,1382,1383,1384,1099" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="342" Top="2" Width="168" Height="368" Locked="true" FontSize="0" Guid="{98543B8C-EC62-4B83-B81F-122437C39C31}" ColumnsCount="1" Caption="Knock Trims" CaptionStrId="5099" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2278,2279,2280,2281,2282,2283,2284,2285" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="512" Top="2" Width="188" Height="368" Locked="true" FontSize="0" Guid="{F590769B-2FEF-445E-825B-3403A855A89F}" ColumnsCount="1" Caption="Knock Status" CaptionStrId="5100" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2268" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="VVT" NameStrId="4782" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Runtime Value List" Left="462" Top="2" Width="238" Height="368" Locked="true" FontSize="0" Guid="{B4C97685-AB60-4409-8A06-6C119B17B88C}" ColumnsCount="1" Caption="VVT Status" CaptionStrId="5107" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2018,2019,1194,1195,1209,1210,1196,1197,1198,1199" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="92" Width="238" Height="88" Locked="true" FontSize="0" Guid="{850A167E-0819-46B1-922B-FCF11A8C4326}" ColumnsCount="1" Caption="VVT Inlet RH" CaptionStrId="5102" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2453,2435,2463" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="2" Width="238" Height="88" Locked="true" FontSize="0" Guid="{850A167E-0819-46B1-922B-FCF11A8C4326}" ColumnsCount="1" Caption="VVT Inlet / LH" CaptionStrId="5101" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2452,2434,2462" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="182" Width="238" Height="88" Locked="true" FontSize="0" Guid="{850A167E-0819-46B1-922B-FCF11A8C4326}" ColumnsCount="1" Caption="VVT Exhaust / LH" CaptionStrId="5103" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2454,2436,2464" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="272" Width="238" Height="98" Locked="true" FontSize="0" Guid="{850A167E-0819-46B1-922B-FCF11A8C4326}" ColumnsCount="1" Caption="VVT Exhaust RH" CaptionStrId="5104" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2455,2437,2465" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="242" Top="182" Width="218" Height="188" Locked="true" FontSize="0" Guid="{B7F32C21-61F4-48D6-A4C2-37DB38EDD185}" ColumnsCount="1" Caption="Absolute VVT Position" CaptionStrId="5106" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1265,1266,1267,1268,1269,1262,1263,1264" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="242" Top="2" Width="218" Height="178" Locked="true" FontSize="0" Guid="{D76CAE9E-BE7D-4E21-A07D-BAE5814726C1}" ColumnsCount="1" Caption="VVT Error Counters" CaptionStrId="5105" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1192,1193,1178,1179" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="ECU Status" NameStrId="75" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Runtime Value List" Left="472" Top="252" Width="228" Height="118" Locked="false" FontSize="0" Guid="{71631006-B011-4D14-B59A-26C8075053E5}" ColumnsCount="1" Caption="Lambda 2" CaptionStrId="869" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1896,1897,1895,3041" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="472" Top="2" Width="228" Height="248" Locked="false" FontSize="0" Guid="{009C66E8-0A33-495A-B173-0F88410EBF67}" ColumnsCount="1" Caption="ECU Status" CaptionStrId="75" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1084,2111,2100,2101,2102,2147,2324,1082,1999,3374,1998" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="242" Top="252" Width="228" Height="118" Locked="false" FontSize="0" Guid="{009C66E8-0A33-495A-B173-0F88410EBF67}" ColumnsCount="1" Caption="Lambda 1" CaptionStrId="868" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1892,1893,1890,3040" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="252" Width="238" Height="118" Locked="false" FontSize="0" Guid="{CFBD1029-3A98-4AF3-89C2-0D6D71430A70}" ColumnsCount="1" Caption="ECU Logging" CaptionStrId="1018" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2575,1722,2496" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="2" Width="238" Height="248" Locked="false" FontSize="0" Guid="{C742EC42-09AC-4043-90E0-52A3ECDE1A4B}" ColumnsCount="1" Caption="ECU Voltages" CaptionStrId="5108" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2092,2093,2055,2057,2050,2059,2144,1023" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="242" Top="142" Width="228" Height="108" Locked="false" FontSize="0" Guid="{E6038193-B5A3-4625-B2AF-4F125E315E9E}" ColumnsCount="1" Caption="ECU Fault Codes" CaptionStrId="5110" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1162,1186" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="242" Top="2" Width="228" Height="138" Locked="false" FontSize="0" Guid="{4FEFBF24-1C80-47DE-ADF4-2AA4EDBA2A9E}" ColumnsCount="1" Caption="ECU Error Counters" CaptionStrId="5109" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1225,1226,1033,2056" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="Misc" NameStrId="4783" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Runtime Value List" Left="482" Top="2" Width="218" Height="368" Locked="true" FontSize="0" Guid="{67306859-FAFF-41E6-8BA2-98EDC11727FF}" ColumnsCount="1" Caption="Chassis" CaptionStrId="5080" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1437,1439,1438,1440,1462,1463,2587,2651,2586,2662,1020,1021,1880,2590,1887,1464" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="242" Top="162" Width="238" Height="208" Locked="true" FontSize="0" Guid="{009C66E8-0A33-495A-B173-0F88410EBF67}" ColumnsCount="1" Caption="Torque Management" CaptionStrId="1359" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1845,1848,1849,1853,1854,1855,1856" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="242" Top="2" Width="238" Height="158" Locked="true" FontSize="0" Guid="{009C66E8-0A33-495A-B173-0F88410EBF67}" ColumnsCount="1" Caption="AC Clutch Control" CaptionStrId="2584" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3405,1780,3410,3411,3070,3419" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="272" Width="238" Height="98" Locked="true" FontSize="0" Guid="{009C66E8-0A33-495A-B173-0F88410EBF67}" ColumnsCount="1" Caption="ECU Calculated" CaptionStrId="2165" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1050,3073" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="2" Width="238" Height="268" Locked="true" FontSize="0" Guid="{009C66E8-0A33-495A-B173-0F88410EBF67}" ColumnsCount="1" Caption="Fuel" CaptionStrId="37" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3073,1075,1085,3005,3004,2397,2396,2398,3730,1017,3003" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="CAN" NameStrId="97" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Runtime Value List" Left="512" Top="2" Width="188" Height="368" Locked="false" FontSize="0" Guid="{440C6A26-EE68-47B6-9906-B21C9766A834}" ColumnsCount="1" Caption="CAN 2 Status" CaptionStrId="5117" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3787,3788,3789,3790,3791,3792,3793,3794,3795,3796,3797,3798,3799" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="332" Top="2" Width="178" Height="368" Locked="false" FontSize="0" Guid="{2CE94FA8-9055-4491-81CB-F725F4260A80}" ColumnsCount="1" Caption="CAN 1 Status" CaptionStrId="5116" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="3770,3771,3772,3773,3774,3775,3776,3777,3778,3779,3780,3781,3782" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="162" Top="2" Width="168" Height="178" Locked="false" FontSize="0" Guid="{CFC491E2-DE75-45B4-8C33-ED49667E1C09}" ColumnsCount="1" Caption="CAN TC Channels" CaptionStrId="5113" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1429,1430,1431,1432,1433,1434,1435,1436" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="162" Top="182" Width="168" Height="188" Locked="false" FontSize="0" Guid="{F8449A08-08AC-4D0D-A866-A84E5FCBD5CB}" ColumnsCount="1" Caption="CAN Digital Inputs" CaptionStrId="5114" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1488,1489,1490,1491,1492,1493,1494,1495" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="182" Width="158" Height="188" Locked="false" FontSize="0" Guid="{009C66E8-0A33-495A-B173-0F88410EBF67}" ColumnsCount="1" Caption="" CaptionStrId="0" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="2" Width="158" Height="178" Locked="false" FontSize="0" Guid="{009C66E8-0A33-495A-B173-0F88410EBF67}" ColumnsCount="1" Caption="CAN Analog Inputs" CaptionStrId="5112" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1421,1422,1423,1424,1425,1426,1427,1428" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="GDI" NameStrId="5301" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Runtime Value List" Left="472" Top="2" Width="228" Height="368" Locked="false" FontSize="0" Guid="{009C66E8-0A33-495A-B173-0F88410EBF67}" ColumnsCount="1" Caption="Injector Drivers" CaptionStrId="5030" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2131,2132,2133,2134,2138,2139,2135,2136,2140,2141,2137,2142,2143,2146" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="2" Top="2" Width="238" Height="368" Locked="false" FontSize="0" Guid="{009C66E8-0A33-495A-B173-0F88410EBF67}" ColumnsCount="1" Caption="Tuning" CaptionStrId="4269" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1007,1083,2936,3042,1064,2967,3001,1017,3004,2111,1013,3127,1387" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="242" Top="2" Width="228" Height="198" Locked="false" FontSize="0" Guid="{F8449A08-08AC-4D0D-A866-A84E5FCBD5CB}" ColumnsCount="1" Caption="GDI Pump Control" CaptionStrId="5295" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="1019,1022,1041,1388,2130,2129,2148,2128" />
+						</DataIDGroups>
+					</View>
+					<View Type="Runtime Value List" Left="242" Top="202" Width="228" Height="168" Locked="false" FontSize="0" Guid="{F8449A08-08AC-4D0D-A866-A84E5FCBD5CB}" ColumnsCount="1" Caption="GDI" CaptionStrId="5301" SortMode="0" BoldFont="false">
+						<DataIDGroups>
+							<RuntimeViewDataIDGroup GroupID="0" DataIDs="2124,2125,2126,2127" />
+						</DataIDGroups>
+					</View>
+				</Views>
+			</Page>
+		</Pages>
+	</ViewLayout>
+</LinkStorage>

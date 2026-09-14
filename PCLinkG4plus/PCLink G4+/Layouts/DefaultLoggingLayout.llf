@@ -1,0 +1,165 @@
+<?xml version="1.0"?>
+<LinkStorage Version="100" Type=".llf">
+	<ViewLayout>
+		<Pages SelectedPage="Time Plot">
+			<Page Name="Time Plot" NameStrId="4264" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Navigator" Left="0" Top="510" Width="970" Height="120" Locked="true" FontSize="8" Guid="{7B883EAE-B9A7-40B7-876B-0B2A8203AB54}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Navigator" CaptionStrId="4263">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0"/>
+						</LogParameterViewInfos>
+						<Navigator ShowOverlays="false" XAxisVisible="true" MarkersVisible="true" XScrollBarVisible="false" OffsetAxisVisible="false">
+							<PlotSurfaceGroup DisplayMode="0" YAxisVisible="false" YScrollBarVisible="false">
+								<PlotSurface Proportion="-1"/>
+							</PlotSurfaceGroup>
+						</Navigator>
+					</View>
+					<View Type="Parameter List" Left="750" Top="0" Width="220" Height="510" Locked="true" FontSize="8" Guid="{CF358C70-73BF-43BD-96FC-36FD3C5D6B51}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Parameter List" CaptionStrId="0" ColumnWidths="102,50,50">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1001" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1004" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1007" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1011" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1051" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1064" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1078" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1081" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1083" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1091" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1096" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1172" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1203" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="2434" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="2435" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="2587" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="2967" DisplayGroup="0"/>
+						</LogParameterViewInfos>
+					</View>
+					<View Type="Time Plot 2" Left="0" Top="0" Width="750" Height="510" Locked="true" FontSize="8" Guid="{BA307986-CBDB-4DA7-9A29-862730AB2F77}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Time Plot" CaptionStrId="4264">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1001" DisplayGroup="1"/>
+							<LogParameterViewInfo DataID="1078" DisplayGroup="2"/>
+						</LogParameterViewInfos>
+						<TimePlot ShowOverlays="true" XAxisVisible="true" MarkersVisible="true" XScrollBarVisible="true" OffsetAxisVisible="true">
+							<PlotSurfaceGroup DisplayMode="0" YAxisVisible="true" YScrollBarVisible="true">
+								<PlotSurface Proportion="0.7125"/>
+								<PlotSurface Proportion="-1"/>
+								<PlotSurface Proportion="-1"/>
+							</PlotSurfaceGroup>
+						</TimePlot>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="Initialising" NameStrId="5121" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="XY Plot 2" Left="0" Top="0" Width="970" Height="510" Locked="true" FontSize="8" Guid="{CB3E0DDE-B735-40A1-BF9E-94584D4BD072}" ZoomLinked="false" CursorLinked="false" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Lambda 1 Temperature" CaptionStrId="5118">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1064" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1007" DisplayGroup="1"/>
+						</LogParameterViewInfos>
+						<XYPlot ShowOverlays="true" XAxisParameterDataID="1000" ColorRangeParameterDataID="1001" UseColorRange="true" ManualRange="true" ManualMin="0" ManualMax="7000" ShowColorLegend="true" ShowLines="false" LineWidth="1" ShowPoints="true" PointSize="1" PointStyle="0">
+							<PlotSurfaceGroup DisplayMode="0" ColumnCount="-1"/>
+							<ColorRange Name="Unnamed">
+								<ColorRanges>
+									<ColorSpan LowerBound="0" UpperBound="31.25" Color="65280"/>
+									<ColorSpan LowerBound="31.25" UpperBound="62.5" Color="65343"/>
+									<ColorSpan LowerBound="62.5" UpperBound="93.75" Color="65407"/>
+									<ColorSpan LowerBound="93.75" UpperBound="125" Color="65471"/>
+									<ColorSpan LowerBound="125" UpperBound="156.25" Color="65535"/>
+									<ColorSpan LowerBound="156.25" UpperBound="187.5" Color="43775"/>
+									<ColorSpan LowerBound="187.5" UpperBound="218.75" Color="22015"/>
+									<ColorSpan LowerBound="218.75" UpperBound="250" Color="255"/>
+								</ColorRanges>
+							</ColorRange>
+						</XYPlot>
+					</View>
+					<View Type="Navigator" Left="0" Top="510" Width="970" Height="120" Locked="true" FontSize="8" Guid="{1BCBCFFD-40DF-4B56-AF8F-3FA83ADA66A2}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Navigator" CaptionStrId="4263">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0"/>
+						</LogParameterViewInfos>
+						<Navigator ShowOverlays="false" XAxisVisible="true" MarkersVisible="true" XScrollBarVisible="false" OffsetAxisVisible="false">
+							<PlotSurfaceGroup DisplayMode="0" YAxisVisible="false" YScrollBarVisible="false">
+								<PlotSurface Proportion="-1"/>
+							</PlotSurfaceGroup>
+						</Navigator>
+					</View>
+				</Views>
+			</Page>
+			<Page Name="Misc" NameStrId="4783" CurrentTableDataID="0" CurrentSettingsView="{00000000-0000-0000-0000-000000000000}">
+				<Views>
+					<View Type="Value List" Left="440" Top="0" Width="310" Height="400" Locked="false" FontSize="8" Guid="{629408B0-6ED8-4F05-8767-765668DDAFD6}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Value List" CaptionStrId="0" ColumnWidths="75">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1001" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1004" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1007" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1011" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1051" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1064" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1078" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1081" DisplayGroup="0"/>
+						</LogParameterViewInfos>
+					</View>
+					<View Type="Parameter List" Left="750" Top="0" Width="220" Height="400" Locked="false" FontSize="8" Guid="{CF358C70-73BF-43BD-96FC-36FD3C5D6B51}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Parameter List" CaptionStrId="0" ColumnWidths="102,50,50">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1001" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1004" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1007" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1011" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1051" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1064" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1078" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1081" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1083" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1091" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1096" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1172" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="1203" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="2434" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="2435" DisplayGroup="0"/>
+							<LogParameterViewInfo DataID="2587" DisplayGroup="0"/>
+						</LogParameterViewInfos>
+					</View>
+					<View Type="XY Plot 2" Left="0" Top="0" Width="440" Height="400" Locked="true" FontSize="8" Guid="{2E119F6C-6DAD-4712-B5D0-C2920F91473B}" ZoomLinked="false" CursorLinked="false" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Spare6 - Corrected Pump I" CaptionStrId="5119">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1001" DisplayGroup="0"/>
+						</LogParameterViewInfos>
+						<XYPlot ShowOverlays="true" XAxisParameterDataID="1000" ColorRangeParameterDataID="3042" UseColorRange="true" ManualRange="false" ManualMin="0" ManualMax="0" ShowColorLegend="true" ShowLines="false" LineWidth="1" ShowPoints="true" PointSize="2" PointStyle="4">
+							<PlotSurfaceGroup DisplayMode="0" ColumnCount="-1"/>
+							<ColorRange Name="Unnamed">
+								<ColorRanges>
+									<ColorSpan LowerBound="0.7" UpperBound="0.775" Color="65280"/>
+									<ColorSpan LowerBound="0.775" UpperBound="0.85" Color="65343"/>
+									<ColorSpan LowerBound="0.85" UpperBound="0.925" Color="65407"/>
+									<ColorSpan LowerBound="0.925" UpperBound="1" Color="65471"/>
+									<ColorSpan LowerBound="1" UpperBound="1.075" Color="65535"/>
+									<ColorSpan LowerBound="1.075" UpperBound="1.15" Color="43775"/>
+									<ColorSpan LowerBound="1.15" UpperBound="1.225" Color="22015"/>
+									<ColorSpan LowerBound="1.225" UpperBound="1.3" Color="255"/>
+								</ColorRanges>
+							</ColorRange>
+						</XYPlot>
+					</View>
+					<View Type="Statistics" Left="0" Top="400" Width="970" Height="110" Locked="false" FontSize="8" Guid="{FDDA0B0D-2DB5-40AD-9653-9B42129FEF1E}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Statistics" CaptionStrId="916" ColumnWidths="150,75,75,75,75,75,75,75,75,75">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0"/>
+						</LogParameterViewInfos>
+					</View>
+					<View Type="Navigator" Left="0" Top="510" Width="970" Height="120" Locked="true" FontSize="8" Guid="{62FC1D1A-75BB-4801-B2C1-ADC27701CA09}" ZoomLinked="true" CursorLinked="true" DisplayTimeRangeStart="0" DisplayTimeRangeEnd="1" Caption="Navigator" CaptionStrId="4263">
+						<LogParameterViewInfos>
+							<LogParameterViewInfo DataID="1000" DisplayGroup="0"/>
+						</LogParameterViewInfos>
+						<Navigator ShowOverlays="false" XAxisVisible="true" MarkersVisible="true" XScrollBarVisible="false" OffsetAxisVisible="false">
+							<PlotSurfaceGroup DisplayMode="0" YAxisVisible="false" YScrollBarVisible="false">
+								<PlotSurface Proportion="-1"/>
+							</PlotSurfaceGroup>
+						</Navigator>
+					</View>
+				</Views>
+			</Page>
+		</Pages>
+	</ViewLayout>
+</LinkStorage>

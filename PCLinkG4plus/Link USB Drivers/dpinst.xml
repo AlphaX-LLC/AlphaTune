@@ -1,0 +1,149 @@
+<?xml version="1.0" ?>
+<dpinst>
+<legacyMode/>
+<enableNotListedLanguages/>
+<language code="0x0401">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0804">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0404">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0405">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0406">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0407">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0408">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0409">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0C0A">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x040B">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x040C">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x040D">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x040E">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0410">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0411">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0412">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0414">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0413">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0415">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0416">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0816">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x0419">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x041D">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+<language code="0x041F">
+<dpinstTitle>Link USB Driver Installer</dpinstTitle>
+<welcomeTitle>Welcome to the Link USB Driver Installer</welcomeTitle>
+<welcomeIntro>This wizard will help you install the drivers for your Link USB device.</welcomeIntro>
+<finishTitle>Completing the Installation of the Link USB Driver</finishTitle>
+</language>
+</dpinst>
