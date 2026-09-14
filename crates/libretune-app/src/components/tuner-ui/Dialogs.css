@@ -96,6 +96,8 @@
   border-bottom: 1px solid var(--border-default);
   padding: 0 16px;
   background: var(--bg-subtle);
+  overflow-x: auto;
+  flex-shrink: 0;
 }
 
 .dialog-tab {
@@ -108,6 +110,7 @@
   font-weight: 500;
   border-bottom: 2px solid transparent;
   transition: all 0.2s ease;
+  white-space: nowrap;
 }
 
 .dialog-tab:hover {

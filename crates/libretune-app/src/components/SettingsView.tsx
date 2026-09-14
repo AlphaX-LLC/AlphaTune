@@ -11,14 +11,18 @@ export function SettingsView() {
   const [demoMode, setDemoMode] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
   const [showAllHelpIcons, setShowAllHelpIcons] = useState(true);
+  const [ecuMode, setEcuMode] = useState("ini");
 
   // Check demo mode status and load settings on mount
   useEffect(() => {
     invoke<boolean>("get_demo_mode").then(setDemoMode).catch(console.error);
-    invoke<{ show_all_help_icons?: boolean }>("get_settings")
+    invoke<{ show_all_help_icons?: boolean; ecu_mode?: string }>("get_settings")
       .then((settings) => {
         if (settings.show_all_help_icons !== undefined) {
           setShowAllHelpIcons(settings.show_all_help_icons);
+        }
+        if (settings.ecu_mode !== undefined) {
+          setEcuMode(settings.ecu_mode);
         }
       })
       .catch(console.error);
@@ -92,6 +96,50 @@ export function SettingsView() {
           You are <strong>NOT connected to a real ECU</strong>. 
           The simulated engine idles at ~850 RPM with occasional throttle blips.</span>
         </p>
+      </div>
+
+      {/* ECU Mode Section */}
+      <div style={{
+        marginBottom: 24,
+        padding: 16,
+        background: 'var(--bg-surface)',
+        border: '1px solid var(--border)',
+        borderRadius: 8
+      }}>
+        <label style={{ display: 'block', fontWeight: 600, fontSize: 14, marginBottom: 6 }}>
+          ECU Communication Mode
+        </label>
+        <select
+          value={ecuMode}
+          onChange={async (e) => {
+            const val = e.target.value;
+            setEcuMode(val);
+            try {
+              await invoke("update_setting", { key: "ecu_mode", value: val });
+              showToast("ECU Mode updated", "success");
+            } catch (err) {
+              console.error("Failed to update ECU mode:", err);
+              showToast(`Failed to update ECU mode: ${err}`, "error");
+            }
+          }}
+          style={{
+            padding: '8px 12px',
+            borderRadius: 4,
+            border: '1px solid var(--border)',
+            background: 'var(--bg-elevated)',
+            color: 'var(--text-primary)',
+            fontSize: 14,
+            width: '100%',
+            maxWidth: 320,
+            cursor: 'pointer'
+          }}
+        >
+          <option value="ini">INI based ECU</option>
+          <option value="powerfc">PowerFC</option>
+        </select>
+        <span style={{ display: 'block', marginTop: 6, fontSize: 12, color: 'var(--text-muted)' }}>
+          Choose between standard INI-based ECUs (Speeduino, rusEFI, MS) or native PowerFC (Apexi Power FC via FC-Datalogit).
+        </span>
       </div>
 
       {/* Theme Section */}

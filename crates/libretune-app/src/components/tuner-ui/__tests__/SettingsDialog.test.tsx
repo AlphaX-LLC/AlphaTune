@@ -87,6 +87,44 @@ describe('SettingsDialog', () => {
     consoleSpy.mockRestore();
   });
 
+  it('loads ecu_mode from settings and allows switching between INI based ECU and PowerFC', async () => {
+    (invoke as unknown as any).mockImplementation((cmd: string) => {
+      if (cmd === 'get_settings') {
+        return Promise.resolve({ ecu_mode: 'ini' });
+      }
+      return Promise.resolve();
+    });
+
+    render(
+      <UnitPreferencesProvider>
+        <SettingsDialog theme={'dark'} isOpen={true} onClose={() => {}} onSettingsChange={() => {}} onThemeChange={() => {}} />
+      </UnitPreferencesProvider>
+    );
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const label = screen.getByText('ECU Mode');
+    const select = (label.parentElement as HTMLElement).querySelector('select') as HTMLSelectElement;
+
+    await waitFor(() => expect(select).toBeInTheDocument());
+    expect(select.value).toBe('ini');
+
+    fireEvent.change(select, { target: { value: 'powerfc' } });
+    await waitFor(() => expect(select.value).toBe('powerfc'));
+
+    const applyBtn = screen.getByText('Apply');
+    await userEvent.click(applyBtn);
+
+    await waitFor(() => {
+      const calls = (invoke as unknown as any).mock.calls.filter((c: any[]) => c[0] === 'update_settings');
+      expect(calls.length).toBeGreaterThan(0);
+      const updates = calls[calls.length - 1][1].updates as [string, string][];
+      expect(updates).toContainEqual(['ecu_mode', 'powerfc']);
+    });
+  });
+
   it('clicking INI Change button opens file picker and updates filename', async () => {
     // Mock the plugin-dialog open function to return our chosen INI path
     const dialogModule = await import('@tauri-apps/plugin-dialog');
@@ -125,5 +163,78 @@ describe('SettingsDialog', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /new_def.ini/i })).toBeInTheDocument());
 
     alertSpy.mockRestore();
+  });
+
+  it('renders Data Logging and AI Assistant in their own tabs and allows navigation', async () => {
+    (invoke as unknown as any).mockImplementation((cmd: string) => {
+      if (cmd === 'get_settings') {
+        return Promise.resolve({
+          auto_record_enabled: true,
+          ai_assistant_enabled: false,
+        });
+      }
+      return Promise.resolve();
+    });
+
+    render(
+      <UnitPreferencesProvider>
+        <SettingsDialog
+          theme="dark"
+          isOpen={true}
+          onClose={() => {}}
+          onSettingsChange={() => {}}
+          onThemeChange={() => {}}
+        />
+      </UnitPreferencesProvider>
+    );
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // Verify all tabs are present
+    const generalTab = screen.getByRole('tab', { name: 'General' });
+    const appearanceTab = screen.getByRole('tab', { name: 'Appearance' });
+    const dataLoggingTab = screen.getByRole('tab', { name: 'Data Logging' });
+    const aiTab = screen.getByRole('tab', { name: 'AI Assistant' });
+    const defsTab = screen.getByRole('tab', { name: 'ECU Definitions' });
+    const hotkeysTab = screen.getByRole('tab', { name: 'Keyboard Shortcuts' });
+
+    expect(generalTab).toBeInTheDocument();
+    expect(appearanceTab).toBeInTheDocument();
+    expect(dataLoggingTab).toBeInTheDocument();
+    expect(aiTab).toBeInTheDocument();
+    expect(defsTab).toBeInTheDocument();
+    expect(hotkeysTab).toBeInTheDocument();
+
+    // General tab is initially active
+    expect(generalTab).toHaveAttribute('aria-selected', 'true');
+    expect(dataLoggingTab).toHaveAttribute('aria-selected', 'false');
+    expect(aiTab).toHaveAttribute('aria-selected', 'false');
+
+    // Neither Data Logging nor AI Assistant content is visible in the active general panel
+    const dataloggingPanel = document.getElementById('datalogging-panel');
+    const aiPanel = document.getElementById('ai-panel');
+    expect(dataloggingPanel).toBeNull();
+    expect(aiPanel).toBeNull();
+
+    // Click Data Logging tab
+    await userEvent.click(dataLoggingTab);
+    expect(dataLoggingTab).toHaveAttribute('aria-selected', 'true');
+    expect(generalTab).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByText('Enable auto-record')).toBeInTheDocument();
+    expect(screen.getByText('Key-On Threshold (RPM)')).toBeInTheDocument();
+
+    // Click AI Assistant tab
+    await userEvent.click(aiTab);
+    expect(aiTab).toHaveAttribute('aria-selected', 'true');
+    expect(dataLoggingTab).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByText('Enable AI Assistant')).toBeInTheDocument();
+    expect(screen.getByText('Capability Tier')).toBeInTheDocument();
+
+    // Verify search works across the new tabs from anywhere
+    const searchInput = screen.getByPlaceholderText('Search settings...');
+    await userEvent.type(searchInput, 'auto-record');
+    expect(screen.getByText('Enable auto-record')).toBeVisible();
   });
 });

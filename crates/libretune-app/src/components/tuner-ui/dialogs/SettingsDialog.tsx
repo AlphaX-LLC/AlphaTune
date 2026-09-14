@@ -94,6 +94,7 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
   const [autoCommitOnSave, setAutoCommitOnSave] = useState('never');
   const [commitMessageFormat, setCommitMessageFormat] = useState('Tune saved on {date} at {time}');
   const [runtimePacketMode, setRuntimePacketMode] = useState<'Auto'|'ForceBurst'|'ForceOCH'|'Disabled'>('Auto');
+  const [ecuMode, setEcuMode] = useState<string>('ini');
 
   // AI assistant settings (bring-your-own LLM). All gated on the risk ack.
   const [aiEnabled, setAiEnabled] = useState(false);
@@ -121,7 +122,8 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
   const [autoConnect, setAutoConnect] = useState(false);
   
   // Settings dialog tabs
-  const [currentTab, setCurrentTab] = useState<'general' | 'appearance' | 'definitions' | 'hotkeys'>('general');
+  type SettingsTab = 'general' | 'appearance' | 'datalogging' | 'ai' | 'definitions' | 'hotkeys';
+  const [currentTab, setCurrentTab] = useState<SettingsTab>('general');
   // Settings search: filters sections across ALL tabs as you type, mirroring
   // the sidebar search UX. Empty query = normal tabbed view.
   const [settingsQuery, setSettingsQuery] = useState('');
@@ -207,6 +209,7 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
         if (settings.alert_large_change_enabled !== undefined) setAlertLargeChangeEnabled(!!settings.alert_large_change_enabled);
         if (settings.alert_large_change_abs !== undefined) setAlertLargeChangeAbs(settings.alert_large_change_abs);
         if (settings.alert_large_change_percent !== undefined) setAlertLargeChangePercent(settings.alert_large_change_percent);
+        if (settings.ecu_mode !== undefined) setEcuMode(settings.ecu_mode);
       }).catch(console.error);
 
       // Load hotkey bindings
@@ -483,6 +486,7 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
         ['auto_commit_on_save', autoCommitOnSave],
         ['commit_message_format', commitMessageFormat],
         ['runtime_packet_mode', runtimePacketMode],
+        ['ecu_mode', ecuMode],
         ['ai_provider', aiProvider],
         ['ai_base_url', aiBaseUrl],
         ['ai_api_key', aiApiKey],
@@ -544,7 +548,7 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
       }
     }
     return errors;
-  }, [localTheme, localLanguage, localUnits, autoBurnOnClose, statusBarChannels, indicatorColumnCount, indicatorFillEmpty, indicatorTextFit, heatmapValueScheme, heatmapChangeScheme, heatmapCoverageScheme, gaugeSnapToGrid, gaugeFreeMove, gaugeLock, autoSyncGaugeRanges, dashboardRefreshHz, gaugeRightAlignValues, autoCommitOnSave, commitMessageFormat, runtimePacketMode, aiProvider, aiBaseUrl, aiApiKey, aiModel, aiCapabilityTier, aiRiskAcked, aiEnabled, autoReconnectAfterControllerCommand, autoReconnectAfterFirmware, autoRecordEnabled, keyOnThresholdRpm, keyOffTimeoutSec, alertLargeChangeEnabled, alertLargeChangeAbs, alertLargeChangePercent, hotkeyBindings, autoConnect, currentProject, onThemeChange, onSettingsChange]);
+  }, [localTheme, localLanguage, localUnits, autoBurnOnClose, statusBarChannels, indicatorColumnCount, indicatorFillEmpty, indicatorTextFit, heatmapValueScheme, heatmapChangeScheme, heatmapCoverageScheme, gaugeSnapToGrid, gaugeFreeMove, gaugeLock, autoSyncGaugeRanges, dashboardRefreshHz, gaugeRightAlignValues, autoCommitOnSave, commitMessageFormat, runtimePacketMode, ecuMode, aiProvider, aiBaseUrl, aiApiKey, aiModel, aiCapabilityTier, aiRiskAcked, aiEnabled, autoReconnectAfterControllerCommand, autoReconnectAfterFirmware, autoRecordEnabled, keyOnThresholdRpm, keyOffTimeoutSec, alertLargeChangeEnabled, alertLargeChangeAbs, alertLargeChangePercent, hotkeyBindings, autoConnect, currentProject, onThemeChange, onSettingsChange]);
 
   // Windows-convention buttons:
   //  - Apply: save WITHOUT closing (so the user can verify it worked). The
@@ -616,6 +620,26 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
             aria-controls="appearance-panel"
           >
             Appearance
+          </button>
+          <button 
+            className={`dialog-tab ${currentTab === 'datalogging' ? 'active' : ''}`}
+            onClick={() => setCurrentTab('datalogging')}
+            role="tab"
+            id="datalogging-tab"
+            aria-selected={currentTab === 'datalogging'}
+            aria-controls="datalogging-panel"
+          >
+            Data Logging
+          </button>
+          <button 
+            className={`dialog-tab ${currentTab === 'ai' ? 'active' : ''}`}
+            onClick={() => setCurrentTab('ai')}
+            role="tab"
+            id="ai-tab"
+            aria-selected={currentTab === 'ai'}
+            aria-controls="ai-panel"
+          >
+            AI Assistant
           </button>
           <button 
             className={`dialog-tab ${currentTab === 'definitions' ? 'active' : ''}`}
@@ -793,6 +817,25 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
             </label>
             <span className="dialog-form-note">Simulate ECU data for testing (runtime-only)</span>
           </div>
+
+          <FormField
+            label="ECU Mode"
+            help={<>
+              Select the ECU communication architecture. <code>INI based ECU</code> uses TunerStudio-compatible INI definitions (Speeduino, rusEFI, FOME, MegaSquirt).{' '}
+              <code>PowerFC</code> communicates directly with Apexi Power FC ECUs via the FC-Datalogit (FC-Box) serial interface.
+            </>}
+          >
+            {(id) => (
+              <select
+                id={id}
+                value={ecuMode}
+                onChange={(e) => setEcuMode(e.target.value)}
+              >
+                <option value="ini">INI based ECU</option>
+                <option value="powerfc">PowerFC</option>
+              </select>
+            )}
+          </FormField>
 
           <FormField
             label="Default Runtime Packet Mode"
@@ -1016,164 +1059,6 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
             )}
           </FormField>
 
-          <h3 style={{ marginTop: '1.5rem', marginBottom: '0.5rem' }}>AI Assistant (at your own risk)</h3>
-          <span className="dialog-form-note">
-            Bring your own LLM provider. The assistant only ever <strong>proposes</strong> changes for
-            your explicit approval — nothing is burned to the ECU automatically.
-          </span>
-
-          <FormField label="Enable AI Assistant" help="Requires acknowledging the risk warning below">
-            {(id) => (
-              <label className="dialog-checkbox-option" style={{ display: 'inline-flex', gap: '0.4rem' }}>
-                <input
-                  id={id}
-                  type="checkbox"
-                  checked={aiEnabled}
-                  onChange={(e) => setAiEnabled(e.target.checked)}
-                  disabled={!aiRiskAcked}
-                />
-                <span>{aiEnabled ? 'Enabled' : 'Disabled'}{!aiRiskAcked ? ' (acknowledge risk first)' : ''}</span>
-              </label>
-            )}
-          </FormField>
-
-          <RiskAcknowledgement
-            acknowledged={aiRiskAcked}
-            onAcknowledgedChange={setAiRiskAcked}
-            risk="high"
-            label="At your own risk"
-            warning={
-              <>
-                The assistant sends tune/configuration data to the configured LLM provider and may
-                propose changes that alter engine behavior. Proposals are validated and clamped, but
-                a storable value can still be <em>wrong</em> (e.g. pin assignments). You must review
-                every proposal before it is staged, and burning to the ECU is always a separate manual
-                step. You assume all risk.
-              </>
-            }
-            acknowledgementText="I understand the assistant only proposes changes, that I must approve them, and that I am responsible for verifying every change before it is applied or burned."
-          />
-
-          <FormField
-            label="Preset"
-            help="One-click provider setup. Local presets (Ollama / LM Studio) keep your tune data on this machine — nothing is sent to a cloud service."
-          >
-            {(id) => (
-              <select
-                id={id}
-                value=""
-                onChange={(e) => {
-                  const preset = e.target.value;
-                  if (!preset) return;
-                  const apply = (provider: string, baseUrl: string, model: string) => {
-                    setAiProvider(provider);
-                    setAiBaseUrl(baseUrl);
-                    setAiModel(model);
-                  };
-                  switch (preset) {
-                    case 'openai':
-                      apply('openai', '', 'gpt-4o');
-                      break;
-                    case 'anthropic':
-                      apply('anthropic', '', 'claude-3-5-sonnet-20241022');
-                      break;
-                    case 'google':
-                      apply('google', '', 'gemini-1.5-pro');
-                      break;
-                    case 'ollama':
-                      apply('openai', 'http://localhost:11434/v1', 'llama3.1');
-                      break;
-                    case 'lmstudio':
-                      apply('openai', 'http://localhost:1234/v1', '');
-                      break;
-                    default:
-                      break;
-                  }
-                }}
-              >
-                <option value="">Choose a preset…</option>
-                <option value="openai">OpenAI (cloud)</option>
-                <option value="anthropic">Anthropic Claude (cloud)</option>
-                <option value="google">Google Gemini (cloud)</option>
-                <option value="ollama">Ollama (local — data stays on this machine)</option>
-                <option value="lmstudio">LM Studio (local — data stays on this machine)</option>
-              </select>
-            )}
-          </FormField>
-
-          <FormField label="Provider" help="OpenAI = most hosted/local-compatible endpoints; Anthropic & Google are native protocols">
-            {(id) => (
-              <select
-                id={id}
-                value={aiProvider}
-                onChange={(e) => setAiProvider(e.target.value)}
-              >
-                <option value="openai">OpenAI (and compatible: OpenRouter, Ollama, LM Studio)</option>
-                <option value="anthropic">Anthropic (Claude)</option>
-                <option value="google">Google (Gemini)</option>
-              </select>
-            )}
-          </FormField>
-
-          <FormField label="Base URL" help="Leave empty for the provider default. For local models use e.g. http://localhost:11434/v1 (Ollama)">
-            {(id) => (
-              <input
-                id={id}
-                type="text"
-                value={aiBaseUrl}
-                onChange={(e) => setAiBaseUrl(e.target.value)}
-                placeholder="(provider default)"
-                style={{ fontFamily: 'monospace' }}
-              />
-            )}
-          </FormField>
-
-          <FormField
-            label="API Key"
-            help="Stored in your OS keychain when available (never written to the settings file). Optional for local/no-auth providers"
-          >
-            {(id) => (
-              <input
-                id={id}
-                type="password"
-                value={aiApiKey}
-                onChange={(e) => setAiApiKey(e.target.value)}
-                placeholder="sk-..."
-                style={{ fontFamily: 'monospace' }}
-                autoComplete="off"
-              />
-            )}
-          </FormField>
-
-          <FormField label="Model" help="e.g. gpt-4o, claude-3-5-sonnet-20241022, gemini-1.5-pro">
-            {(id) => (
-              <input
-                id={id}
-                type="text"
-                value={aiModel}
-                onChange={(e) => setAiModel(e.target.value)}
-                style={{ fontFamily: 'monospace' }}
-              />
-            )}
-          </FormField>
-
-          <FormField
-            label="Capability Tier"
-            help="What the assistant may propose. Tiers are cumulative: each level includes the previous one. Every proposal still goes through the review queue — nothing is applied without your approval."
-          >
-            {(id) => (
-              <select
-                id={id}
-                value={aiCapabilityTier}
-                onChange={(e) => setAiCapabilityTier(e.target.value as 'read' | 'tune' | 'config')}
-              >
-                <option value="read">Read — inspect and diagnose only</option>
-                <option value="tune">Tune — read + propose table edits</option>
-                <option value="config">Config — tune + propose constant changes</option>
-              </select>
-            )}
-          </FormField>
-
           <h3 style={{ marginTop: '1.5rem', marginBottom: '0.5rem' }}>Indicator Panel</h3>
           
           <FormField label="Column Count">
@@ -1217,58 +1102,6 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
               </select>
             )}
           </FormField>
-
-          <h3 style={{ marginTop: '1.5rem', marginBottom: '0.5rem' }}>Data Logging</h3>
-
-          <div className="dialog-form-group">
-            <label>
-              <input
-                type="checkbox"
-                checked={autoRecordEnabled}
-                onChange={(e) => setAutoRecordEnabled(e.target.checked)}
-              />
-              Enable auto-record
-            </label>
-            <span className="dialog-form-note">Automatically start/stop recording when ECU key is turned on/off</span>
-          </div>
-
-          <div className="dialog-form-group">
-            <label>Key-On Threshold (RPM)</label>
-            <input
-              type="range"
-              min="50"
-              max="500"
-              step="50"
-              value={keyOnThresholdRpm}
-              onChange={(e) => setKeyOnThresholdRpm(Number(e.target.value))}
-              style={{ width: '100%' }}
-            />
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginTop: '0.25rem' }}>
-              <span>50</span>
-              <span><strong>{keyOnThresholdRpm}</strong></span>
-              <span>500</span>
-            </div>
-            <span className="dialog-form-note">RPM threshold for detecting key-on event; recording starts when RPM exceeds this value</span>
-          </div>
-
-          <div className="dialog-form-group">
-            <label>Key-Off Timeout (seconds)</label>
-            <input
-              type="range"
-              min="1"
-              max="10"
-              step="0.5"
-              value={keyOffTimeoutSec}
-              onChange={(e) => setKeyOffTimeoutSec(Number(e.target.value))}
-              style={{ width: '100%' }}
-            />
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginTop: '0.25rem' }}>
-              <span>1 sec</span>
-              <span><strong>{keyOffTimeoutSec.toFixed(1)}</strong></span>
-              <span>10 sec</span>
-            </div>
-            <span className="dialog-form-note">Time to wait below threshold before stopping recording; prevents multiple stop/start cycles during brief RPM dips</span>
-          </div>
 
           <h3 style={{ marginTop: '1.5rem', marginBottom: '0.5rem' }}>Alert Rules</h3>
 
@@ -1459,6 +1292,224 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
                 </label>
                 <span className="dialog-form-note">How long trace points stay on the table; 0 keeps them forever</span>
               </div>
+            </div>
+          )}
+
+          {(currentTab === 'datalogging' || settingsQuery.trim()) && (
+            <div className="dialog-tab-content" id="datalogging-panel" role="tabpanel" aria-labelledby="datalogging-tab" hidden={currentTab !== 'datalogging' && !settingsQuery.trim()}>
+              <h3 style={{ marginTop: 0, marginBottom: '0.5rem' }}>Data Logging</h3>
+
+              <div className="dialog-form-group">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={autoRecordEnabled}
+                    onChange={(e) => setAutoRecordEnabled(e.target.checked)}
+                  />
+                  Enable auto-record
+                </label>
+                <span className="dialog-form-note">Automatically start/stop recording when ECU key is turned on/off</span>
+              </div>
+
+              <div className="dialog-form-group">
+                <label>Key-On Threshold (RPM)</label>
+                <input
+                  type="range"
+                  min="50"
+                  max="500"
+                  step="50"
+                  value={keyOnThresholdRpm}
+                  onChange={(e) => setKeyOnThresholdRpm(Number(e.target.value))}
+                  style={{ width: '100%' }}
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginTop: '0.25rem' }}>
+                  <span>50</span>
+                  <span><strong>{keyOnThresholdRpm}</strong></span>
+                  <span>500</span>
+                </div>
+                <span className="dialog-form-note">RPM threshold for detecting key-on event; recording starts when RPM exceeds this value</span>
+              </div>
+
+              <div className="dialog-form-group">
+                <label>Key-Off Timeout (seconds)</label>
+                <input
+                  type="range"
+                  min="1"
+                  max="10"
+                  step="0.5"
+                  value={keyOffTimeoutSec}
+                  onChange={(e) => setKeyOffTimeoutSec(Number(e.target.value))}
+                  style={{ width: '100%' }}
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginTop: '0.25rem' }}>
+                  <span>1 sec</span>
+                  <span><strong>{keyOffTimeoutSec.toFixed(1)}</strong></span>
+                  <span>10 sec</span>
+                </div>
+                <span className="dialog-form-note">Time to wait below threshold before stopping recording; prevents multiple stop/start cycles during brief RPM dips</span>
+              </div>
+            </div>
+          )}
+
+          {(currentTab === 'ai' || settingsQuery.trim()) && (
+            <div className="dialog-tab-content" id="ai-panel" role="tabpanel" aria-labelledby="ai-tab" hidden={currentTab !== 'ai' && !settingsQuery.trim()}>
+              <h3 style={{ marginTop: 0, marginBottom: '0.5rem' }}>AI Assistant (at your own risk)</h3>
+              <span className="dialog-form-note" style={{ display: 'block', marginBottom: '1rem' }}>
+                Bring your own LLM provider. The assistant only ever <strong>proposes</strong> changes for
+                your explicit approval — nothing is burned to the ECU automatically.
+              </span>
+
+              <FormField label="Enable AI Assistant" help="Requires acknowledging the risk warning below">
+                {(id) => (
+                  <label className="dialog-checkbox-option" style={{ display: 'inline-flex', gap: '0.4rem' }}>
+                    <input
+                      id={id}
+                      type="checkbox"
+                      checked={aiEnabled}
+                      onChange={(e) => setAiEnabled(e.target.checked)}
+                      disabled={!aiRiskAcked}
+                    />
+                    <span>{aiEnabled ? 'Enabled' : 'Disabled'}{!aiRiskAcked ? ' (acknowledge risk first)' : ''}</span>
+                  </label>
+                )}
+              </FormField>
+
+              <RiskAcknowledgement
+                acknowledged={aiRiskAcked}
+                onAcknowledgedChange={setAiRiskAcked}
+                risk="high"
+                label="At your own risk"
+                warning={
+                  <>
+                    The assistant sends tune/configuration data to the configured LLM provider and may
+                    propose changes that alter engine behavior. Proposals are validated and clamped, but
+                    a storable value can still be <em>wrong</em> (e.g. pin assignments). You must review
+                    every proposal before it is staged, and burning to the ECU is always a separate manual
+                    step. You assume all risk.
+                  </>
+                }
+                acknowledgementText="I understand the assistant only proposes changes, that I must approve them, and that I am responsible for verifying every change before it is applied or burned."
+              />
+
+              <FormField
+                label="Preset"
+                help="One-click provider setup. Local presets (Ollama / LM Studio) keep your tune data on this machine — nothing is sent to a cloud service."
+              >
+                {(id) => (
+                  <select
+                    id={id}
+                    value=""
+                    onChange={(e) => {
+                      const preset = e.target.value;
+                      if (!preset) return;
+                      const apply = (provider: string, baseUrl: string, model: string) => {
+                        setAiProvider(provider);
+                        setAiBaseUrl(baseUrl);
+                        setAiModel(model);
+                      };
+                      switch (preset) {
+                        case 'openai':
+                          apply('openai', '', 'gpt-4o');
+                          break;
+                        case 'anthropic':
+                          apply('anthropic', '', 'claude-3-5-sonnet-20241022');
+                          break;
+                        case 'google':
+                          apply('google', '', 'gemini-1.5-pro');
+                          break;
+                        case 'ollama':
+                          apply('openai', 'http://localhost:11434/v1', 'llama3.1');
+                          break;
+                        case 'lmstudio':
+                          apply('openai', 'http://localhost:1234/v1', '');
+                          break;
+                        default:
+                          break;
+                      }
+                    }}
+                  >
+                    <option value="">Choose a preset…</option>
+                    <option value="openai">OpenAI (cloud)</option>
+                    <option value="anthropic">Anthropic Claude (cloud)</option>
+                    <option value="google">Google Gemini (cloud)</option>
+                    <option value="ollama">Ollama (local — data stays on this machine)</option>
+                    <option value="lmstudio">LM Studio (local — data stays on this machine)</option>
+                  </select>
+                )}
+              </FormField>
+
+              <FormField label="Provider" help="OpenAI = most hosted/local-compatible endpoints; Anthropic & Google are native protocols">
+                {(id) => (
+                  <select
+                    id={id}
+                    value={aiProvider}
+                    onChange={(e) => setAiProvider(e.target.value)}
+                  >
+                    <option value="openai">OpenAI (and compatible: OpenRouter, Ollama, LM Studio)</option>
+                    <option value="anthropic">Anthropic (Claude)</option>
+                    <option value="google">Google (Gemini)</option>
+                  </select>
+                )}
+              </FormField>
+
+              <FormField label="Base URL" help="Leave empty for the provider default. For local models use e.g. http://localhost:11434/v1 (Ollama)">
+                {(id) => (
+                  <input
+                    id={id}
+                    type="text"
+                    value={aiBaseUrl}
+                    onChange={(e) => setAiBaseUrl(e.target.value)}
+                    placeholder="(provider default)"
+                    style={{ fontFamily: 'monospace' }}
+                  />
+                )}
+              </FormField>
+
+              <FormField
+                label="API Key"
+                help="Stored in your OS keychain when available (never written to the settings file). Optional for local/no-auth providers"
+              >
+                {(id) => (
+                  <input
+                    id={id}
+                    type="password"
+                    value={aiApiKey}
+                    onChange={(e) => setAiApiKey(e.target.value)}
+                    placeholder="sk-..."
+                    style={{ fontFamily: 'monospace' }}
+                    autoComplete="off"
+                  />
+                )}
+              </FormField>
+
+              <FormField label="Model" help="e.g. gpt-4o, claude-3-5-sonnet-20241022, gemini-1.5-pro">
+                {(id) => (
+                  <input
+                    id={id}
+                    type="text"
+                    value={aiModel}
+                    onChange={(e) => setAiModel(e.target.value)}
+                    style={{ fontFamily: 'monospace' }}
+                  />
+                )}
+              </FormField>
+
+              <FormField
+                label="Capability Tier"
+                help="What the assistant may propose. Tiers are cumulative: each level includes the previous one. Every proposal still goes through the review queue — nothing is applied without your approval."
+              >
+                {(id) => (
+                  <select
+                    id={id}
+                    value={aiCapabilityTier}
+                    onChange={(e) => setAiCapabilityTier(e.target.value as 'read' | 'tune' | 'config')}
+                  >
+                    <option value="read">Read — inspect and diagnose only</option>
+                    <option value="tune">Tune — read + propose table edits</option>
+                    <option value="config">Config — tune + propose constant changes</option>
+                  </select>
+                )}
+              </FormField>
             </div>
           )}
 
