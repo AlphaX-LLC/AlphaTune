@@ -45,3 +45,6 @@ dist/
 __pycache__/
 *.pyc
 *.pyo
+
+# Executables
+*.exe
