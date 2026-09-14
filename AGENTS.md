@@ -14,8 +14,15 @@ LibreTune supports multiple ECU platforms, each treated as a distinct project:
 | **FOME** | Fork of rusEFI with enhanced features | `*FOME*.ini` | All files tested |
 | **epicEFI** | rusEFI variant for epicECU boards | `*epicECU*.ini` | Sampled testing (10 files) |
 | **MegaSquirt** | MS2/MS3 ECU systems | `MS2*.ini`, `MS3*.ini` | Basic parsing |
+| **Apexi Power FC** | Standalone ECU with FC-Box (Datalogit) | Synthesized / `.dat` format | Full protocol test (15 suites) |
+| **Haltech E6K** | Legacy standalone ECU (DOS E6Kv634) | Reconstructed protocol driver | Spec & code in `E6Kv634/reverse_engineering/` |
 
-**Note**: FOME, epicEFI, and rusEFI are separate projects and should not be conflated in code or documentation.
+**Note**: FOME, epicEFI, and rusEFI are separate projects and should not be conflated in code or documentation. Apexi Power FC uses fixed 57600 baud packet protocol and native `.dat` calibration files.
+
+## Installed Tools & Environment
+- **Ghidra**: `/home/normanpaulino/Documents/ghidra_12.1.3_PUBLIC/ghidraRun`
+- **DOSBox-X**: `/usr/bin/dosbox-x`
+- **DOSBox**: `/home/normanpaulino/.local/bin/dosbox`
 
 ## Architecture
 ```

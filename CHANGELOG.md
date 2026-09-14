@@ -13,6 +13,39 @@ relevant.
 
 ## [Unreleased]
 
+### 2026-09-13 — Apexi Power FC subsystem, .dat calibration engine, offline & live ECU workflow
+
+Native support for Apexi Power FC ECUs and FC-Datalogit (FC-Box) serial communication interfaces.
+
+#### Added
+- **Native `.dat` File Parser & Serializer** (`libretune-core/src/protocol/powerfc/dat_file.rs`) —
+  parses and serializes Apexi `.dat` ASCII hex records with additive one's complement
+  checksum validation (`(0x02 + tag + len + sum(payload) + checksum) % 256 == 0xFF`).
+  Preserves UI headers (`TT...`) and auxiliary tags for lossless round-tripping. Extracts
+  20×20 Fuel Injection, 20×20 Leading Ignition, 20×20 Base Fuel (0.004 ms/LSB), and
+  20×20 Trailing Ignition maps, RPM/Load axis bins, rev/speed limits, and boost settings.
+- **Virtual Definition Generator** (`libretune-core/src/protocol/powerfc/definition.rs`) —
+  synthesizes TunerStudio/LibreTune compatible `EcuDefinition` and 4KB page memory buffers
+  (`powerfc_tune_to_page_bytes`) for Power FC, exposing `ignLeadingTbl`, `injMapTbl`,
+  `baseFuelTbl`, `ignTrailingTbl`, standard telemetry channels, and tuning menus.
+- **15 Built-in OEM Vehicle Platform Basemaps** (`libretune-core/src/protocol/powerfc/templates.rs`) —
+  embedded factory calibrations for RX-7 13B-REW, Skyline GT-R RB26DETT, Silvia SR20DET,
+  Supra 2JZ-GTE, Chaser 1JZ-GTE, MR2 3S-GTE, Lancer Evo 4G63, Impreza WRX EJ20K, RB25DET,
+  RB20DET, CA18DET, 3S-GE, 2ZZ-GE, 1ZZ-FE/FET, and 4E-FTE.
+- **Serial Protocol & Live Download** (`libretune-core/src/protocol/powerfc/mod.rs`) —
+  fixed 57600 baud packet protocol, request builder, response parser, single-cell 8-bit/16-bit
+  live write builders, 32-byte telemetry streaming (`0xDA`), and live ROM download (`download_powerfc_tune_from_serial`).
+- **Tauri Backend Commands** (`commands/project_lifecycle.rs`) — added `get_powerfc_platforms`,
+  `import_powerfc_dat`, `export_powerfc_dat`, and `create_powerfc_project_from_ecu`.
+- **Power FC Setup Wizard & Offline Workflow** (`components/dialogs/NewProjectDialog.tsx`) —
+  when `ecu_mode === 'powerfc'`, provides two distinct workflows:
+  - *Option 1 (Import Calibration)*: offline editing from imported `.dat` files (with
+    platform auto-detection) or OEM baseline maps with **no ECU connection required**.
+  - *Option 2 (Connect & Download from ECU)*: live download from ECU ROM over serial at 57600 baud.
+- **Mode-Aware Unified Entry Points** (`WelcomeView.tsx`, `TabContentRouter.tsx`, `App.tsx`) —
+  maintained the clean 2-card layout matching `main`, with `Connect ECU / New Project` (`Ctrl+N`)
+  automatically routing to the Power FC wizard when in Power FC mode.
+
 ### 2026-08-28 — AutoTune second-table picker & table trace line (issue #132 follow-ups)
 
 Two reports from the issue #132 thread after the Aug 20 fixes: a
