@@ -18,6 +18,7 @@ decompilation plus the 611 embedded resources inside the assembly.
 | [`haltech_platinum.py`](./haltech_platinum.py) | Reference driver + mock ECU server (no hardware needed) |
 | [`haltech_platinum.rs`](./haltech_platinum.rs) | Reference driver for AlphaTune / LibreTune core |
 | [`test_haltech_platinum.py`](./test_haltech_platinum.py) | End-to-end driver ↔ mock-ECU test suite |
+| [`TODO.md`](./TODO.md) | Consolidated open items: correctness, hardware validation, integration |
 | [`tools/`](./tools) | The extraction tooling used to produce all of the above |
 
 ## Key findings

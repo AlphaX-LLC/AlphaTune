@@ -13,6 +13,68 @@ relevant.
 
 ## [Unreleased]
 
+### 2026-09-16 — Haltech Platinum (BKTheta): serial protocol, tune map and firmware extraction
+
+Reverse engineering of the Haltech Platinum Pro — internal product codename
+**BKTheta** (`Products.MPC_Type_2` = 5, `Variants.BKTheta` = 21), firmware 1.11–1.13.
+`ECU Manager 1.14`'s `ECUManager.exe` turned out to be an **unobfuscated .NET Framework
+2.0 assembly**, so the whole host-side implementation decompiled to readable C# rather
+than needing disassembly. Vendor-derived artifacts (decompiler output, dumped
+resources, base maps, firmware blob, Ghidra project) are kept locally under
+`HaltechPlatinum/reverse_engineering/vendor/` and are git-ignored; only original
+tooling and documentation are committed.
+
+#### Added
+- **Serial protocol specification** (`HaltechPlatinum/reverse_engineering/HALTECH_PLATINUM_SERIAL_PROTOCOL.md`) —
+  full wire format. The "CAN-USB" adapter is in fact a Silicon Labs CP210x USB-serial
+  bridge driven as a plain COM port at **57 600 8N1**. Length-prefixed framing
+  `CMD REQID LEN [ADDR:4] PAYLOAD CHK` with an additive 8-bit checksum, `0xFF` link
+  synchronisation, a 2-byte `0xFF` guard after every request, one outstanding request,
+  1 000 ms timeout and a 64-byte maximum payload. Documents every command in the
+  `0x01`–`0x42` space, the `0x0C` container sub-commands (EEPROM change deltas, DTCs,
+  device info, state machine, password), the UDS/OBD-II pass-through, the 64 KiB
+  EEPROM read/write path and the mandatory RAM-load-inhibit sequence required before
+  burning a tune.
+- **Python reference driver with mock ECU** (`haltech_platinum.py`) — framing, sync,
+  descriptor handshake, EEPROM read/write, change-tracking delta sync, realtime
+  channel batching, datalog download, DTCs and console, plus a `MockEcuServer` so the
+  driver can be exercised with no hardware attached.
+- **Driver test suite** (`test_haltech_platinum.py`) — 29 end-to-end assertions run
+  over a real socket against the mock ECU.
+- **Rust reference driver** (`haltech_platinum.rs`) — generic over `Read + Write`,
+  mirroring the conventions of the sibling `E6Kv634/reverse_engineering/haltech_e6k.rs`,
+  with a scripted-ECU unit-test module (15 tests).
+- **Tune map layout** (`HALTECH_PLATINUM_TUNE_MAP.md`) — the 64 KiB calibration image,
+  its header fields, the table model (axis lengths, axis channel IDs, breakpoints, cell
+  data) and every table with address, dimensions and element width. For firmware 1.13:
+  **3 054 parameters** (1 560 numeric, 908 with option lists) across 80 groups, and
+  **162 tables** (102 of them 2-D). Table axes use the same `ChannelType` IDs as the
+  realtime request, so they can be polled live for AutoTune-style workflows.
+- **Firmware notes** (`HALTECH_PLATINUM_FIRMWARE.md`) — image structure, exception
+  vector table, and an independent protocol cross-check (see Changed below).
+- **Extraction tooling** (`reverse_engineering/tools/`) — ilspycmd-based decompilation
+  helpers, two .NET resource dumpers, a tune-map extractor (`tunemap/`) and firmware
+  analysis scripts (`firmware/`). Each stage has a driver script that regenerates its
+  artifacts.
+
+#### Changed
+- **`.gitignore`** — ignore `bin/`/`obj/` (.NET tooling) and
+  `/HaltechPlatinum/reverse_engineering/vendor/`, so decompiler output, dumped
+  resources, base maps and firmware blobs stay local and are never redistributed.
+
+#### Fixed
+- Two defects in the vendor tool are documented rather than copied: the
+  `ResetRequest` request-tag bug, and the `0x0C 05` change-range length off-by-one
+  (the one field still requiring hardware validation).
+
+#### Notes
+- Firmware-side confirmation of the protocol: the only two genuine strings in the
+  394 304-byte firmware image are `QUARTET` and `HALTECH` — the exact magic payloads
+  that `0x39 RebootToBootcode` and `0x20`/`0x35` send.
+- The firmware pass is **partial by design**; see
+  `HALTECH_PLATINUM_FIRMWARE.md` §5 for what is deliberately left open, and
+  `reverse_engineering/TODO.md` for the consolidated follow-up list.
+
 ### 2026-09-13 — Apexi Power FC subsystem, .dat calibration engine, offline & live ECU workflow
 
 Native support for Apexi Power FC ECUs and FC-Datalogit (FC-Box) serial communication interfaces.

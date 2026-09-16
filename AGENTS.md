@@ -16,8 +16,9 @@ LibreTune supports multiple ECU platforms, each treated as a distinct project:
 | **MegaSquirt** | MS2/MS3 ECU systems | `MS2*.ini`, `MS3*.ini` | Basic parsing |
 | **Apexi Power FC** | Standalone ECU with FC-Box (Datalogit) | Synthesized / `.dat` format | Full protocol test (15 suites) |
 | **Haltech E6K** | Legacy standalone ECU (DOS E6Kv634) | Reconstructed protocol driver | Spec & code in `E6Kv634/reverse_engineering/` |
+| **Haltech Platinum Pro** | Standalone ECU, codename BKTheta (product 5, variant 21) | Reconstructed protocol driver + 64 KiB calibration map | Protocol spec, tune map, drivers in `HaltechPlatinum/reverse_engineering/` |
 
-**Note**: FOME, epicEFI, and rusEFI are separate projects and should not be conflated in code or documentation. Apexi Power FC uses fixed 57600 baud packet protocol and native `.dat` calibration files.
+**Note**: FOME, epicEFI, and rusEFI are separate projects and should not be conflated in code or documentation. Apexi Power FC uses fixed 57600 baud packet protocol and native `.dat` calibration files. The Haltech Platinum Pro (BKTheta) also runs at 57600 8N1, but over a CP210x USB-serial bridge and with a length-prefixed framing protocol — its driver is **not** yet wired into `libretune-core`; see `HaltechPlatinum/reverse_engineering/TODO.md`.
 
 ## Installed Tools & Environment
 - **Ghidra**: `/home/normanpaulino/Documents/ghidra_12.1.3_PUBLIC/ghidraRun`
@@ -309,6 +310,14 @@ Based on analysis of common ECU tuning software patterns:
   - [x] Console UI component (Step 6 - EcuConsole.tsx + CSS)
   - [x] Tauri commands: send_console_command, get_ecu_type (Step 4 - lib.rs)
   - [x] App integration and menu items (Step 7 - App.tsx)
+[x] Haltech Platinum Pro (BKTheta) reverse engineering - COMPLETED Sep 16, 2026
+  - [x] Serial protocol fully extracted and specified (57600 8N1 over CP210x, length-prefixed framing)
+  - [x] Python driver + mock ECU (29 assertions) and Rust driver (15 tests)
+  - [x] Tune map decoded: 3054 parameters, 162 tables for firmware 1.13
+  - [x] Vendor firmware image characterised (PowerPC, vector table, protocol cross-check)
+  - [ ] Wire `haltech_platinum.rs` into `libretune-core` as `protocol/platinum/` (see TODO)
+  - [ ] Generate an `EcuDefinition` from the decoded tune map
+  - Full open-item list: `HaltechPlatinum/reverse_engineering/TODO.md`
 
 ## Recent Changes
 
