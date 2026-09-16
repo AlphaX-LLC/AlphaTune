@@ -13,6 +13,7 @@ decompilation plus the 611 embedded resources inside the assembly.
 | Artifact | Description |
 | :--- | :--- |
 | [`HALTECH_PLATINUM_SERIAL_PROTOCOL.md`](./HALTECH_PLATINUM_SERIAL_PROTOCOL.md) | Full wire specification: sync, framing, checksums, every command, all workflows |
+| [`HALTECH_PLATINUM_TUNE_MAP.md`](./HALTECH_PLATINUM_TUNE_MAP.md) | Calibration layout: the 64 KiB image, all 162 tables, parameter/axis model |
 | [`haltech_platinum.py`](./haltech_platinum.py) | Reference driver + mock ECU server (no hardware needed) |
 | [`haltech_platinum.rs`](./haltech_platinum.rs) | Reference driver for AlphaTune / LibreTune core |
 | [`test_haltech_platinum.py`](./test_haltech_platinum.py) | End-to-end driver ↔ mock-ECU test suite |
@@ -103,11 +104,19 @@ python3 tools/index_types.py vendor/decompiled/ECUManager.decompiled.cs SerialCo
 python3 tools/extract_protocol.py vendor/decompiled/ECUManager.decompiled.cs
 ```
 
+Extract the tune map (patches a *local copy* of the vendor assembly so the
+settings tree can be built under Mono, then serialises it to JSON):
+
+```bash
+./tools/tunemap/gen_tune_map.sh          # -> vendor/tunemap/tune_map.json
+python3 tools/tunemap/gen_tune_map_doc.py # -> HALTECH_PLATINUM_TUNE_MAP.md
+```
+
 ## Status
 
 - [x] Wire protocol fully specified and implemented (Python + Rust)
 - [x] Round-trip tested against a mock ECU (29 Python / 15 Rust assertions)
-- [ ] Tune map layout (parameter addresses, scalings, axes) decoded
+- [x] Tune map layout decoded: 3054 parameters and 162 tables for fw 1.13
 - [ ] Firmware image analysed with Ghidra (PowerPC)
 
 ### Open item requiring hardware validation
