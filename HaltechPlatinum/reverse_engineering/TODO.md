@@ -30,6 +30,72 @@ Legend: 🔴 blocks real use · 🟡 needs a physical ECU · 🔵 independent fo
       frame the parser can never produce. Currently treated as fire-and-forget —
       confirm whether the ECU actually answers.
 
+## 🔴 Firmware write / reflash — **not implemented, not tested**
+
+Writing a **modified firmware image** back to the ECU is a different code path from
+burning a tune, and it is currently the largest untested area of this work. The
+firmware update commands are documented (`HALTECH_PLATINUM_SERIAL_PROTOCOL.md` §6.8)
+but **nothing implements or exercises them**, and the brick risk is real.
+
+Status of what exists today:
+
+| Piece | State |
+| :--- | :--- |
+| Command definitions (`0x20` erase, `0x21` is-erased, `0x23` write) | constants only, in both drivers |
+| `reboot_to_bootcode()` (`0x39`) | implemented (Python + Rust) |
+| `set_ecu_variant()` (`0x37`) | implemented |
+| Firmware **erase / write / verify** methods | ❌ absent from `haltech_platinum.py` **and** `haltech_platinum.rs` |
+| Firmware update workflow in the spec (§10) | ❌ absent — §10 covers handshake, tune download, tune burn, realtime, reset |
+| Any test coverage for the firmware path | ❌ none |
+
+- [ ] **Implement the firmware update path in both drivers.**
+      `erase_firmware()` (`0x20` + `"HALTECH"`), `is_firmware_erased()` (`0x21`),
+      `write_firmware(address, block)` (`0x23`, ≤64-byte blocks, echo-ACK), and the
+      UDS `CheckProgrammingDependencies` routine (`0x0C 09`, routine `0xFF01`).
+      Note the asymmetry versus tune writes: firmware blocks go to the firmware's own
+      address space, **not** the 64 KiB calibration image.
+- [ ] **Determine the firmware address space.** `0x23` takes a 32-bit address, but we
+      have not established what address the `.hfmp` blob is written *to*. The Ghidra
+      analysis put the image at load base 0, and the first 256 bytes look like a
+      vector table — but the flash/flash-block layout, sector size and the mapping
+      between file offset and `0x23` address are all unknown. **Resolve this before
+      attempting any write.**
+- [ ] **Document the full firmware-update workflow in the spec (new §10.6).**
+      Expected shape: enter boot/programming mode → `0x20` erase → poll `0x21` until
+      erased → stream `0x23` blocks with echo-ACK → dependency check → reboot.
+      Mark every step that is inferred rather than observed.
+- [ ] **Understand the `bspatch.exe` / `BSDIFF40` patch flow.** ECU Manager 1.14 ships
+      `bspatch.exe`, and its strings contain the `BSDIFF40` magic, so Haltech very
+      likely distributes **binary diffs** against a known-good base image and patches
+      in place via bspatch before flashing — rather than shipping whole `.blob`
+      files. That flow (which base image, where patches come from, how the result is
+      verified) is undocumented, and it is probably the mechanism to follow if the
+      goal is *modified* firmware rather than stock updates. No patch files are
+      present locally; ECU Manager has updater dialogs and an HTTP client, so they
+      appear to be fetched on demand.
+- [ ] **Establish a brick-recovery procedure first.** Before writing anything:
+      confirm how to force bootcode entry (`0x39` over serial, a hardware pin/button,
+      or a recovery mode), and confirm that the bootloader accepts a known-good stock
+      image. Keep an unmodified `.hfmp` and a verified full read-back to hand.
+- [ ] **Test the write on sacrificial hardware only — and in that order:**
+      1. read back the installed firmware and diff it against the shipped `.blob`
+         (does the ECU expose firmware reads at all? no read command is documented);
+      2. verify `0x21` transitions correctly across an erase;
+      3. write **unmodified** firmware first and confirm the ECU still boots;
+      4. only then write a modified image, changing one safe, verifiable byte.
+- [ ] **Check whether firmware write is gated.** Determine if it requires boot mode
+      (descriptor `InBootMode`), a password (`0x0C 01/02`), a matching variant
+      (`0x37`), or a specific `0x36` product/variant tuple. ECU Manager refuses
+      mismatched `.hfmp` packages by product/variant/MD5 — replicate that guard.
+- [ ] **Confirm `IsFirmwareErased` (`0x21`) semantics.** Its response layout is not
+      documented here (only "flag") and was not recovered from the host code path.
+- [ ] **Verify the MD5 identity check.** Each `_info.xml` carries an MD5 of its blob;
+      confirm it is over the raw blob (so it can be used to verify an image before
+      flashing) and reproduce ECU Manager's rejection behaviour.
+- [ ] **Add a firmware-specific dry-run mode.** A `--dry-run`/plan-only path that
+      computes every frame, address and block without transmitting, so a reflash can
+      be reviewed before it is armed.
+
 ## 🟡 Hardware validation / live ECU
 
 - [ ] **End-to-end smoke test against a Platinum Pro.** Connect, handshake, download
@@ -37,6 +103,7 @@ Legend: 🔴 blocks real use · 🟡 needs a physical ECU · 🔵 independent fo
 - [ ] **Verify the burn sequence.** Confirm that `0x38 DisableRAMLoad` + `0x0C 07`
       halt internal writes as described, and that writes stick after re-enabling.
       Use a sacrificial/bench ECU and keep a known-good tune to reflash.
+      (This is the **tune** path, not firmware — see the section above.)
 - [ ] **Measure real-world throughput.** A full 64 KiB tune is ≥1024 round trips at
       64 bytes each; record actual wall-clock time to size progress UI.
 - [ ] **Check the 57 600 baud / 8N1 assumption** on the actual adapter (CP210x

@@ -74,6 +74,15 @@ tooling and documentation are committed.
 - The firmware pass is **partial by design**; see
   `HALTECH_PLATINUM_FIRMWARE.md` §5 for what is deliberately left open, and
   `reverse_engineering/TODO.md` for the consolidated follow-up list.
+- **The firmware *write* path is not implemented.** The update commands (`0x20` erase,
+  `0x21` is-erased, `0x23` write, plus `0x39` reboot to bootcode) are specified in
+  `HALTECH_PLATINUM_SERIAL_PROTOCOL.md` §6.8, but neither driver implements
+  erase/write/verify for firmware — only for the 64 KiB **tune** image — and there is
+  no test coverage for it. The address space that `0x23` writes into is also still
+  undetermined. Reflashing is therefore an open, higher-risk work item, tracked as its
+  own section in `reverse_engineering/TODO.md`. Relatedly, ECU Manager 1.14 ships
+  `bspatch.exe` (bsdiff), so Haltech appears to distribute firmware as **binary diffs**
+  against a known-good base image rather than whole images; that flow is undocumented.
 
 ### 2026-09-13 — Apexi Power FC subsystem, .dat calibration engine, offline & live ECU workflow
 
