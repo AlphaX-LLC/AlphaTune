@@ -48,3 +48,12 @@ __pycache__/
 
 # Executables
 *.exe
+
+# .NET (reverse-engineering tools)
+bin/
+obj/
+
+# Haltech reverse-engineering: extracted vendor artifacts, kept locally only.
+# Contains decompiler output, dumped resources, base maps and firmware blobs
+# derived from the vendor ECU Manager install. Regenerate with tools/.
+/HaltechPlatinum/reverse_engineering/vendor/
