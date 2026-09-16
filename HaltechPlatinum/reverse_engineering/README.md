@@ -14,6 +14,7 @@ decompilation plus the 611 embedded resources inside the assembly.
 | :--- | :--- |
 | [`HALTECH_PLATINUM_SERIAL_PROTOCOL.md`](./HALTECH_PLATINUM_SERIAL_PROTOCOL.md) | Full wire specification: sync, framing, checksums, every command, all workflows |
 | [`HALTECH_PLATINUM_TUNE_MAP.md`](./HALTECH_PLATINUM_TUNE_MAP.md) | Calibration layout: the 64 KiB image, all 162 tables, parameter/axis model |
+| [`HALTECH_PLATINUM_FIRMWARE.md`](./HALTECH_PLATINUM_FIRMWARE.md) | Firmware image structure, vector table, protocol cross-check, open questions |
 | [`haltech_platinum.py`](./haltech_platinum.py) | Reference driver + mock ECU server (no hardware needed) |
 | [`haltech_platinum.rs`](./haltech_platinum.rs) | Reference driver for AlphaTune / LibreTune core |
 | [`test_haltech_platinum.py`](./test_haltech_platinum.py) | End-to-end driver ↔ mock-ECU test suite |
@@ -86,14 +87,15 @@ dotnet tool install --global ilspycmd --version 9.0.0.7889
 ilspycmd "ECU Manager 1.14/ECUManager.exe" -o vendor/decompiled
 
 # 2. Dump the 611 embedded resources, then unpack the .resources containers.
-dotnet run --project tools/dump_resources -c Release -- \
+dotnet run --project tools/dump_resources/dump_resources.csproj -c Release -- \
     "ECU Manager 1.14/ECUManager.exe" vendor/resources
-dotnet run --project tools/unpack_resources -c Release -- \
+dotnet run --project tools/unpack_resources/unpack_resources.csproj -c Release -- \
     vendor/resources vendor/unpacked
 
-# 3. The BKTheta firmware package is a ZIP; `unzip` it.
-unzip vendor/unpacked/com.Haltech.ECUManager.Resources.Firmware.Firmware.resources/\
-'Haltech-BKTheta-1.13.0.hfmp' -d vendor/firmware/BKTheta-1.13.0
+# 3. The BKTheta firmware package is a ZIP of its own; extract it flat into
+#    vendor/firmware/ (that is where tools/firmware/ expects the blob).
+unzip -j vendor/unpacked/com.Haltech.ECUManager.Resources.Firmware.Firmware.resources/\
+'Haltech-BKTheta-1.13.0.hfmp' -d vendor/firmware
 ```
 
 Helper scripts for indexing the decompiled source and tabulating every protocol
@@ -112,12 +114,21 @@ settings tree can be built under Mono, then serialises it to JSON):
 python3 tools/tunemap/gen_tune_map_doc.py # -> HALTECH_PLATINUM_TUNE_MAP.md
 ```
 
+Analyse the firmware image with Ghidra headless (imports the blob at base 0 as
+big-endian PowerPC and emits a structural report):
+
+```bash
+./tools/firmware/gen_firmware_report.sh   # -> vendor/ghidra/*.txt
+```
+
 ## Status
 
 - [x] Wire protocol fully specified and implemented (Python + Rust)
 - [x] Round-trip tested against a mock ECU (29 Python / 15 Rust assertions)
 - [x] Tune map layout decoded: 3054 parameters and 162 tables for fw 1.13
-- [ ] Firmware image analysed with Ghidra (PowerPC)
+- [x] Firmware image characterised: vector table, 1239 functions, protocol
+      strings cross-checked — see `HALTECH_PLATINUM_FIRMWARE.md` §5 for what is
+      deliberately left open (datalog RAM layout, command dispatcher)
 
 ### Open item requiring hardware validation
 
