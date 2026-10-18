@@ -14,6 +14,10 @@ pub struct CurveData {
     pub y_bins: Vec<f64>,
     pub x_label: String,
     pub y_label: String,
+    /// Display precision for the X bins, from the constant's `digits` column.
+    pub x_digits: u8,
+    /// Display precision for the Y bins, from the constant's `digits` column.
+    pub y_digits: u8,
     /// X-axis range: (min, max, step)
     pub x_axis: Option<(f32, f32, f32)>,
     /// Y-axis range: (min, max, step)
@@ -229,6 +233,8 @@ pub async fn get_curve_data(
     let curve_title = curve.title.clone();
     let x_label = curve.column_labels.0.clone();
     let y_label = curve.column_labels.1.clone();
+    let x_digits = x_const.digits;
+    let y_digits = y_const.digits;
     let x_axis = curve.x_axis;
     let y_axis = curve.y_axis;
     let x_output_channel = curve.x_output_channel.clone();
@@ -255,6 +261,8 @@ pub async fn get_curve_data(
         y_bins,
         x_label,
         y_label,
+        x_digits,
+        y_digits,
         x_axis,
         y_axis,
         x_output_channel,
@@ -264,11 +272,9 @@ pub async fn get_curve_data(
 
 /// Snapshot of the definition-derived facts `write_constant_array_values`
 /// needs, taken before `state.definition`'s lock is dropped (see
-/// `update_curve_data`). Bundled into one struct rather than passed as two
-/// separate params to stay under clippy's too-many-arguments threshold.
+/// `update_curve_data`).
 struct WriteContext {
     endianness: libretune_core::ini::Endianness,
-    default_page_bytes: usize,
 }
 
 fn write_constant_array_values(
@@ -307,16 +313,7 @@ fn write_constant_array_values(
                 libretune_core::tune::TuneValue::Array(values.to_vec()),
             );
 
-            let page_data = tune
-                .pages
-                .entry(constant.page)
-                .or_insert_with(|| vec![0u8; ctx.default_page_bytes]);
-
-            let start = constant.offset as usize;
-            let end = start + raw_data.len();
-            if end <= page_data.len() {
-                page_data[start..end].copy_from_slice(&raw_data);
-            }
+            tune.patch_page_bytes(constant.page, constant.offset, &raw_data);
         }
 
         *tune_modified = true;
@@ -391,19 +388,9 @@ pub async fn update_curve_data(
 
         let x_ctx = WriteContext {
             endianness: def.endianness,
-            default_page_bytes: def
-                .page_sizes
-                .get(x_const.page as usize)
-                .copied()
-                .unwrap_or(256) as usize,
         };
         let y_ctx = WriteContext {
             endianness: def.endianness,
-            default_page_bytes: def
-                .page_sizes
-                .get(y_const.page as usize)
-                .copied()
-                .unwrap_or(256) as usize,
         };
 
         (x_ctx, x_const, y_ctx, y_const)

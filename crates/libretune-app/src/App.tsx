@@ -824,7 +824,6 @@ function AppContent() {
     connecting,
     syncing,
     connect,
-    refreshPorts,
   });
 
   useReconnectHandler({
@@ -834,7 +833,6 @@ function AppContent() {
     projectPort: currentProject?.connection.port ?? null,
     lastSerialPort,
     connect,
-    refreshPorts,
     showToast,
   });
 
@@ -1298,7 +1296,8 @@ function AppContent() {
       await invoke("load_tune", { path: tunePath });
       // Refresh constants so the UI reflects the loaded tune
       // (open views refresh via the backend's tune:loaded event)
-      await fetchConstants();
+      const values = await fetchConstants();
+      await fetchMenuTree(values);
       showToast("Tune file loaded successfully", "success");
     } catch (e) {
       showToast("Failed to load tune: " + e, "error");

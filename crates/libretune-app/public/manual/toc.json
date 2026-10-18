@@ -165,7 +165,13 @@
       {
         "title": "AI Assistant",
         "path": "features/ai-assistant",
-        "children": []
+        "children": [
+          {
+            "title": "MCP Server",
+            "path": "features/mcp-server",
+            "children": []
+          }
+        ]
       },
       {
         "title": "Tune Migration",

@@ -44,11 +44,12 @@ impl EcuType {
             return EcuType::FOME;
         }
 
-        // Check for epicEFI (contains "epicECU" or filename suggests it)
-        if sig_lower.contains("epicECU")
+        // Check for epicEFI (signature is "epicEFI …"; board names use epicECU)
+        if sig_lower.contains("epicefi")
+            || sig_lower.contains("epicecu")
             || filename_lower
                 .as_ref()
-                .is_some_and(|f| f.contains("epicECU"))
+                .is_some_and(|f| f.contains("epicefi") || f.contains("epicecu"))
         {
             return EcuType::EpicEFI;
         }
@@ -476,6 +477,23 @@ pub struct SettingOption {
     pub label: String,
 }
 
+/// One `constant = value` assignment from a dialog's `settingOption` line
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettingAssignment {
+    /// Constant name to set when the option is chosen
+    pub name: String,
+    pub value: f64,
+}
+
+/// An entry in a dialog `settingSelector` preset dropdown
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettingSelectorOption {
+    /// Display label
+    pub label: String,
+    /// Constant assignments applied when the option is chosen
+    pub assignments: Vec<SettingAssignment>,
+}
+
 /// A high-level menu container
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Menu {
@@ -633,6 +651,13 @@ pub enum DialogComponent {
         visibility_condition: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         enabled_condition: Option<String>,
+    },
+    /// Preset dropdown (`settingSelector`) that applies constant assignments
+    SettingSelector {
+        label: String,
+        options: Vec<SettingSelectorOption>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        visibility_condition: Option<String>,
     },
     /// Live output-channel readout (TunerStudio runtimeValue)
     RuntimeValue {
@@ -1168,6 +1193,19 @@ impl ProtocolSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detect_epicefi_from_lowercased_signature() {
+        assert_eq!(
+            EcuType::detect("epicEFI dev.2026.09.12.alphax-8chan_f7.134812558", None),
+            EcuType::EpicEFI
+        );
+        assert_eq!(
+            EcuType::detect("epicECU test", Some("rusEFI2025.epicECU.ini")),
+            EcuType::EpicEFI
+        );
+        assert!(EcuType::EpicEFI.supports_console());
+    }
 
     #[test]
     fn test_data_type_parsing() {

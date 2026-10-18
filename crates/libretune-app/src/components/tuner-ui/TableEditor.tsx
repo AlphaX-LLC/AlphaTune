@@ -11,7 +11,14 @@ import TableEditor3D from '../tables/TableEditor3D';
 import TableToolbar from './table-editor/TableToolbar';
 import TableContextMenu from './table-editor/TableContextMenu';
 import GenerateTableDialog from '../dialogs/GenerateTableDialog';
+import TableAdjustDialog from '../tables/TableAdjustDialog';
 import { classifyGeneratableTable, generatableTableLabel } from '../../utils/tableGenerator';
+import {
+  parseTableAdjustInput,
+  tableAdjustResultError,
+  tableAdjustTransform,
+  type TableAdjustKind,
+} from '../../utils/tableAdjustInput';
 import { toTunerTableData, BackendTableData } from '../../types/app';
 
 export interface TableData {
@@ -136,6 +143,12 @@ export function TableEditor({
     stepCount: 10,
     stepPercent: 1,
   });
+  const [adjustDialog, setAdjustDialog] = useState<{
+    show: boolean;
+    kind: TableAdjustKind;
+    raw: string;
+    error: string | null;
+  }>({ show: false, kind: 'sub', raw: '10', error: null });
   
   // Track if heatmap coloring is enabled
   const [heatmapEnabled, setHeatmapEnabled] = useState(true);
@@ -159,6 +172,15 @@ export function TableEditor({
   // TunerStudio-style per-table generator (VE / ignition / AFR only).
   const generatableKind = useMemo(() => classifyGeneratableTable(data.name), [data.name]);
   const [showGenerateDialog, setShowGenerateDialog] = useState(false);
+
+  // Tab contents only live in React. Without this, cell/Smooth edits never
+  // reach the tune cache or the ECU (issue #325), while Generate/import did.
+  const persistChange = useCallback((newData: TableData) => {
+    onChange(newData);
+    invoke('update_table_data', { tableName: newData.name, zValues: newData.zValues }).catch(
+      (err) => console.error('Failed to persist table:', err),
+    );
+  }, [onChange]);
 
   // TunerStudio-compatible .table file import/export for this one table.
   const handleExportTable = useCallback(async () => {
@@ -545,38 +567,34 @@ export function TableEditor({
             interpolateZ: false,
           });
         }
-        await invoke('update_table_data', {
-          tableName: data.name,
-          zValues: result.zValues,
-        });
       } catch (e) {
         console.error('Failed to persist generated table:', e);
       }
-      onChange({
+      persistChange({
         ...data,
         zValues: result.zValues,
         xAxis: result.xBins ?? data.xAxis,
         yAxis: result.yBins ?? data.yAxis,
       });
     },
-    [data, onChange, pushHistory],
+    [data, persistChange, pushHistory],
   );
 
   // Undo
   const undo = useCallback(() => {
     if (historyIndex >= 0) {
-      onChange(history[historyIndex]);
+      persistChange(history[historyIndex]);
       setHistoryIndex(historyIndex - 1);
     }
-  }, [history, historyIndex, onChange]);
+  }, [history, historyIndex, persistChange]);
 
   // Redo
   const redo = useCallback(() => {
     if (historyIndex < history.length - 1) {
       setHistoryIndex(historyIndex + 1);
-      onChange(history[historyIndex + 1]);
+      persistChange(history[historyIndex + 1]);
     }
-  }, [history, historyIndex, onChange]);
+  }, [history, historyIndex, persistChange]);
 
   // Table operations
   const setEqual = useCallback((value: number) => {
@@ -588,8 +606,8 @@ export function TableEditor({
     cells.forEach(({ row, col }) => {
       newZValues[row][col] = value;
     });
-    onChange({ ...data, zValues: newZValues });
-  }, [data, getSelectedCells, onChange, pushHistory]);
+    persistChange({ ...data, zValues: newZValues });
+  }, [data, getSelectedCells, persistChange, pushHistory]);
 
   const adjustValues = useCallback((delta: number) => {
     const cells = getSelectedCells();
@@ -600,8 +618,8 @@ export function TableEditor({
     cells.forEach(({ row, col }) => {
       newZValues[row][col] = Number((newZValues[row][col] + delta).toFixed(data.precision ?? 2));
     });
-    onChange({ ...data, zValues: newZValues });
-  }, [data, getSelectedCells, onChange, pushHistory]);
+    persistChange({ ...data, zValues: newZValues });
+  }, [data, getSelectedCells, persistChange, pushHistory]);
 
   const scaleValues = useCallback((factor: number) => {
     const cells = getSelectedCells();
@@ -612,8 +630,40 @@ export function TableEditor({
     cells.forEach(({ row, col }) => {
       newZValues[row][col] = Number((newZValues[row][col] * factor).toFixed(data.precision ?? 2));
     });
-    onChange({ ...data, zValues: newZValues });
-  }, [data, getSelectedCells, onChange, pushHistory]);
+    persistChange({ ...data, zValues: newZValues });
+  }, [data, getSelectedCells, persistChange, pushHistory]);
+
+  const openAdjust = useCallback((kind: TableAdjustKind) => {
+    setAdjustDialog({
+      show: true,
+      kind,
+      raw: kind === 'mul' ? '0.9' : '10',
+      error: null,
+    });
+  }, []);
+
+  const applyAdjust = useCallback(() => {
+    const parsed = parseTableAdjustInput(adjustDialog.raw, adjustDialog.kind);
+    if (!parsed.ok) {
+      setAdjustDialog((d) => ({ ...d, error: parsed.error }));
+      return;
+    }
+    const cells = getSelectedCells();
+    const values = cells.map((c) => data.zValues[c.row][c.col]);
+    const next = tableAdjustTransform(adjustDialog.kind, parsed.value);
+    const resultError = tableAdjustResultError(values, next, {
+      tableKind: generatableKind,
+      min: data.min,
+      max: data.max,
+    });
+    if (resultError) {
+      setAdjustDialog((d) => ({ ...d, error: resultError }));
+      return;
+    }
+    if (adjustDialog.kind === 'mul') scaleValues(parsed.value);
+    else adjustValues(adjustDialog.kind === 'add' ? parsed.value : -parsed.value);
+    setAdjustDialog((d) => ({ ...d, show: false, error: null }));
+  }, [adjustDialog, data, generatableKind, getSelectedCells, adjustValues, scaleValues]);
 
   const interpolate = useCallback(() => {
     const cells = getSelectedCells();
@@ -648,8 +698,8 @@ export function TableEditor({
       });
     }
     
-    onChange({ ...data, zValues: newZValues });
-  }, [data, getSelectedCells, onChange, pushHistory]);
+    persistChange({ ...data, zValues: newZValues });
+  }, [data, getSelectedCells, persistChange, pushHistory]);
 
   const smooth = useCallback(() => {
     const cells = getSelectedCells();
@@ -678,8 +728,8 @@ export function TableEditor({
       newZValues[row][col] = Number((sum / weight).toFixed(data.precision ?? 2));
     });
     
-    onChange({ ...data, zValues: newZValues });
-  }, [data, getSelectedCells, onChange, pushHistory]);
+    persistChange({ ...data, zValues: newZValues });
+  }, [data, getSelectedCells, persistChange, pushHistory]);
 
   // Interpolate horizontal only (H key)
   const interpolateHorizontal = useCallback(() => {
@@ -709,8 +759,8 @@ export function TableEditor({
       });
     });
     
-    onChange({ ...data, zValues: newZValues });
-  }, [data, getSelectedCells, onChange, pushHistory]);
+    persistChange({ ...data, zValues: newZValues });
+  }, [data, getSelectedCells, persistChange, pushHistory]);
 
   // Interpolate vertical only (V key)
   const interpolateVertical = useCallback(() => {
@@ -740,8 +790,8 @@ export function TableEditor({
       });
     });
     
-    onChange({ ...data, zValues: newZValues });
-  }, [data, getSelectedCells, onChange, pushHistory]);
+    persistChange({ ...data, zValues: newZValues });
+  }, [data, getSelectedCells, persistChange, pushHistory]);
 
   // Flood fill (fill up and right from selection) - F key
   const floodFill = useCallback(() => {
@@ -760,8 +810,8 @@ export function TableEditor({
       }
     }
     
-    onChange({ ...data, zValues: newZValues });
-  }, [selection, data, onChange, pushHistory]);
+    persistChange({ ...data, zValues: newZValues });
+  }, [selection, data, persistChange, pushHistory]);
 
   // Reset to original values (Escape with selection)
   const resetToOriginal = useCallback(() => {
@@ -776,8 +826,8 @@ export function TableEditor({
       }
     });
     
-    onChange({ ...data, zValues: newZValues });
-  }, [data, getSelectedCells, onChange, pushHistory, originalData]);
+    persistChange({ ...data, zValues: newZValues });
+  }, [data, getSelectedCells, persistChange, pushHistory, originalData]);
 
   // Select all cells (Ctrl+A)
   const selectAll = useCallback(() => {
@@ -826,8 +876,8 @@ export function TableEditor({
       });
     });
     
-    onChange({ ...data, zValues: newZValues });
-  }, [selection, clipboard, data, onChange, pushHistory]);
+    persistChange({ ...data, zValues: newZValues });
+  }, [selection, clipboard, data, persistChange, pushHistory]);
 
   // Handle cell click
   const handleCellMouseDown = useCallback((row: number, col: number, e: React.MouseEvent) => {
@@ -865,15 +915,16 @@ export function TableEditor({
         pushHistory();
         const newZValues = data.zValues.map((row) => [...row]);
         newZValues[editingCell.row][editingCell.col] = Number(value.toFixed(data.precision ?? 2));
-        onChange({ ...data, zValues: newZValues });
+        persistChange({ ...data, zValues: newZValues });
       }
     }
     setEditingCell(null);
     setEditValue('');
-  }, [editingCell, editValue, data, onChange, pushHistory]);
+  }, [editingCell, editValue, data, persistChange, pushHistory]);
 
   // Keyboard navigation
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
+    if (adjustDialog.show) return;
     if (editingCell) {
       if (e.key === 'Enter') {
         finishEdit(true);
@@ -959,7 +1010,7 @@ export function TableEditor({
         break;
       case '*':
         e.preventDefault();
-        scaleValues(1.01 * multiplier);
+        openAdjust('mul');
         break;
       case '/':
         e.preventDefault();
@@ -1035,9 +1086,10 @@ export function TableEditor({
     }
   }, [
     selection, editingCell, data, finishEdit, getSelectedCells, setEqual,
-    adjustValues, scaleValues, interpolate, interpolateHorizontal, interpolateVertical,
+    adjustValues, openAdjust, interpolate, interpolateHorizontal, interpolateVertical,
     smooth, copySelection, pasteSelection, selectAll, resetToOriginal, floodFill,
-    undo, redo, handleCellDoubleClick, followMode, setFollowMode, yAxisBottom
+    undo, redo, handleCellDoubleClick, followMode, setFollowMode, yAxisBottom,
+    adjustDialog.show,
   ]);
 
   // Focus input when editing
@@ -1113,21 +1165,9 @@ export function TableEditor({
           }}
           onStepUp={() => { adjustValues(incrementSettings.stepAmount); closeContextMenu(); }}
           onStepDown={() => { adjustValues(-incrementSettings.stepAmount); closeContextMenu(); }}
-          onAddAmount={() => {
-            const amt = askNumber('Enter amount to add:');
-            if (amt !== null) adjustValues(amt);
-            closeContextMenu();
-          }}
-          onSubtractAmount={() => {
-            const amt = askNumber('Enter amount to subtract:');
-            if (amt !== null) adjustValues(-amt);
-            closeContextMenu();
-          }}
-          onMultiplyBy={() => {
-            const factor = askNumber('Enter multiplier (e.g., 1.02 for +2%):');
-            if (factor !== null) scaleValues(factor);
-            closeContextMenu();
-          }}
+          onAddAmount={() => { closeContextMenu(); openAdjust('add'); }}
+          onSubtractAmount={() => { closeContextMenu(); openAdjust('sub'); }}
+          onMultiplyBy={() => { closeContextMenu(); openAdjust('mul'); }}
           onInterpolate={() => { interpolate(); closeContextMenu(); }}
           onInterpolateHorizontal={() => { interpolateHorizontal(); closeContextMenu(); }}
           onInterpolateVertical={() => { interpolateVertical(); closeContextMenu(); }}
@@ -1163,12 +1203,9 @@ export function TableEditor({
         }}
         onIncrease={() => adjustValues(0.1)}
         onDecrease={() => adjustValues(-0.1)}
-        onIncreaseMore={() => adjustValues(1)}
-        onDecreaseMore={() => adjustValues(-1)}
-        onScale={() => {
-          const factor = askNumber('Enter scale factor (e.g., 1.02 for +2%):');
-          if (factor !== null) scaleValues(factor);
-        }}
+        onIncreaseMore={() => openAdjust('add')}
+        onDecreaseMore={() => openAdjust('sub')}
+        onScale={() => openAdjust('mul')}
         onInterpolate={interpolate}
         onSmooth={smooth}
         onCopy={copySelection}
@@ -1327,6 +1364,16 @@ export function TableEditor({
           onApply={applyGeneratedValues}
         />
       )}
+      <TableAdjustDialog
+        open={adjustDialog.show}
+        kind={adjustDialog.kind}
+        raw={adjustDialog.raw}
+        error={adjustDialog.error}
+        cellCount={getSelectedCells().length}
+        onChange={(raw) => setAdjustDialog((d) => ({ ...d, raw, error: null }))}
+        onClose={() => setAdjustDialog((d) => ({ ...d, show: false, error: null }))}
+        onApply={applyAdjust}
+      />
     </div>
   );
 }

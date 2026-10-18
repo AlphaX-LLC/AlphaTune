@@ -12,6 +12,7 @@ import { Dialog, Button, FormField, RiskAcknowledgement } from '../../common';
 import { ThemeName } from '../../../themes';
 import { SUPPORTED_LANGUAGES, LANGUAGE_STORAGE_KEY, type SupportedLanguageCode } from '../../../i18n/languages';
 import ConnectionMetrics from '../../layout/ConnectionMetrics';
+import { McpServerSection } from './McpServerSection';
 import '../Dialogs.css';
 
 interface DialogProps {
@@ -1510,6 +1511,8 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
                   </select>
                 )}
               </FormField>
+
+              <McpServerSection />
             </div>
           )}
 
