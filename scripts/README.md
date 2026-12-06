@@ -89,6 +89,45 @@ Launches the LibreTune Tauri application in development mode with sanitized envi
 
 ---
 
+### `fetch-references.sh` - Firmware Reference Checkouts
+
+Shallow, pinned checkouts of Speeduino, rusEFI and FOME (plus several Speeduino
+release INIs) into the gitignored `reference/` directory. Use `--latest` for the
+default-branch HEAD. These are for reading only; see
+`.github/skills/firmware-reference/SKILL.md` for the licensing rules.
+
+### `ini-corpus-diff.sh` - Parser Change Impact
+
+Dumps every constant, output channel, gauge, table and curve that the INI
+parser produces from a set of real INIs, with a base ref (default `origin/main`)
+and with the working tree, and summarises the difference per kind and per INI.
+With no arguments it uses the `reference/` corpus and, if installed, the
+MegaSquirt INIs bundled with a local TS install.
+
+```bash
+./fetch-references.sh
+./ini-corpus-diff.sh                    # working tree vs origin/main
+./ini-corpus-diff.sh --symbols LAMBDA   # with [SettingGroups] symbols defined
+```
+
+### `coverage.sh` - Rust Line Coverage
+
+Runs the tests of the library crates under `cargo llvm-cov` and prints a
+Markdown table of line coverage per crate, with test code (`#[cfg(test)]`)
+left out of the count. CI runs it and posts the table on each run's summary
+page. Paste the table into a PR description when the PR adds or moves tests.
+
+```bash
+cargo install cargo-llvm-cov --locked && rustup component add llvm-tools-preview  # once
+./coverage.sh                                # all library crates, as CI reports
+./coverage.sh -p libretune-core --files      # one crate, with a per-file table
+```
+
+The Tauri app crate is left out unless named with `-p`: it needs the WebKit
+system libraries to build on Linux, and its logic is moving into library
+crates. The raw report is kept at `target/coverage/lcov.info` for editors and
+other tools.
+
 ### `setup-dev.sh` - One-Time Environment Setup
 
 Automatically installs and configures the complete development environment.

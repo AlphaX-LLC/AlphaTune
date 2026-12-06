@@ -7,14 +7,110 @@ use crate::state::{
 };
 use libretune_core::autotune::{
     AutoTuneAuthorityLimits, AutoTuneFilters, AutoTuneReferenceTables, AutoTuneSettings,
+    TuneTableKind,
 };
-use libretune_core::ini::{Constant, EcuDefinition, TableRole};
+use libretune_core::ini::{Constant, EcuDefinition, TableDefinition, TableRole};
 use libretune_core::tune::TuneCache;
+
+/// The AutoTune kind for a per-cylinder fuel trim table, with the range the
+/// INI declares for its values.
+///
+/// That range is what the session is held to, so it has to be real. It is
+/// read from the table's value constant: MegaSquirt 3 declares `inj_trim*` as
+/// −12.7…12.7 and Speeduino `fuelTrim*Table` as −50…50. Both endpoints are in
+/// display units (the `translate` of −128 on Speeduino is already applied by
+/// the parser). If the constant is missing, or its range is empty or reversed,
+/// the table is treated as an ordinary VE table rather than tuned against
+/// made-up limits.
+fn trim_table_kind(def: &EcuDefinition, table: &TableDefinition) -> TuneTableKind {
+    let Some(c) = def.constants.get(&table.map) else {
+        tracing::warn!(
+            table = %table.name,
+            constant = %table.map,
+            "start_autotune: trim table has no value constant; tuning it as VE"
+        );
+        return TuneTableKind::Ve;
+    };
+    let (min, max) = (c.min, c.max);
+    if min.is_finite() && max.is_finite() && min < max {
+        // A trim is a signed correction, so the range must straddle zero:
+        // it has to be able to go both richer and leaner. A range that
+        // only touches zero at an edge (0..100) cannot.
+        if min < 0.0 && 0.0 < max {
+            TuneTableKind::FuelTrim { min, max }
+        } else {
+            tracing::warn!(
+                table = %table.name,
+                min,
+                max,
+                "start_autotune: trim range does not include zero; tuning it as VE"
+            );
+            TuneTableKind::Ve
+        }
+    } else {
+        tracing::warn!(
+            table = %table.name,
+            min,
+            max,
+            "start_autotune: trim range is not usable; tuning it as VE"
+        );
+        TuneTableKind::Ve
+    }
+}
+
+/// True when a session slot's table and bins are unchanged from the previous
+/// session config. Combined with the slot's `is_running` at application
+/// time: a running slot whose table did not change keeps its accumulated
+/// recommendations through a mid-session re-configuration, while anything
+/// else — table changed, bins changed, or the slot was stopped — starts
+/// fresh, so an explicit stop/start cycle still clears everything
+/// (issue #132 follow-up: switching tables mid-session used to demand a
+/// stop/start that silently threw away both tables' tuning progress).
+fn same_slot(
+    prev_table: Option<&str>,
+    prev_x: Option<&[f64]>,
+    prev_y: Option<&[f64]>,
+    table: &str,
+    x: &[f64],
+    y: &[f64],
+) -> bool {
+    prev_table == Some(table) && prev_x == Some(x) && prev_y == Some(y)
+}
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn start_autotune(
     state: tauri::State<'_, AppState>,
+    table_name: String,
+    secondary_table_name: Option<String>,
+    load_source: Option<AutoTuneLoadSource>,
+    settings: AutoTuneSettings,
+    filters: AutoTuneFilters,
+    authority_limits: AutoTuneAuthorityLimits,
+    target_afr_table_name: Option<String>,
+    lambda_delay_table_name: Option<String>,
+    strict_lambda_match: Option<bool>,
+) -> Result<(), String> {
+    start_autotune_inner(
+        &state,
+        table_name,
+        secondary_table_name,
+        load_source,
+        settings,
+        filters,
+        authority_limits,
+        target_afr_table_name,
+        lambda_delay_table_name,
+        strict_lambda_match,
+    )
+    .await
+}
+
+/// Body of [`start_autotune`], separated so tests can drive it with a plain
+/// `&AppState` (the same pattern as `stop_autotune_inner`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn start_autotune_inner(
+    state: &AppState,
     table_name: String,
     secondary_table_name: Option<String>,
     load_source: Option<AutoTuneLoadSource>,
@@ -54,7 +150,40 @@ pub async fn start_autotune(
             tracing::warn!(table = %secondary, "start_autotune: refused secondary");
             return Err(why);
         }
+        // The secondary slot is fed the engine's AFR and corrected as a VE
+        // table. A per-cylinder trim must be corrected from its own cylinder's
+        // sensor and added to, not multiplied, so it cannot live there: tuned
+        // as a secondary it would quietly get the VE treatment. It is a
+        // single-table session, chosen as the primary.
+        if let Some(table) = def.get_table_by_name_or_map(secondary) {
+            if matches!(table.role, TableRole::FuelTrim { .. }) {
+                tracing::warn!(table = %secondary, "start_autotune: refused a trim as the secondary");
+                return Err(format!(
+                    "{secondary} is a per-cylinder fuel trim, which is tuned on its own from that \
+                     cylinder's sensor. Choose it as the primary table instead."
+                ));
+            }
+        }
     }
+
+    // What this session corrects, and which channel measures it. A VE table
+    // uses the engine's AFR. A per-cylinder fuel trim must be corrected from
+    // that cylinder's own sensor, which the guard above has already confirmed
+    // exists, and its limits come from the range the INI declares for it.
+    // (A trim is refused as the secondary above, so that slot is always a VE
+    // state and is left as one.)
+    let (table_kind, afr_channel) = match def.get_table_by_name_or_map(&table_name) {
+        Some(table) => match table.role {
+            TableRole::FuelTrim { cylinder } => {
+                let channel =
+                    libretune_core::ini::cylinder_afr_channel(def, cylinder).map(|(name, _)| name);
+                let kind = trim_table_kind(def, table);
+                (kind, channel)
+            }
+            _ => (TuneTableKind::Ve, None),
+        },
+        None => (TuneTableKind::Ve, None),
+    };
 
     let definition_signature = def.signature.clone();
     let cache_guard = state.tune_cache.lock().await;
@@ -86,13 +215,14 @@ pub async fn start_autotune(
             // alike (issue #132).
             if resolved_load_source == AutoTuneLoadSource::Map {
                 if let Some(algorithm) = def.constants.get("algorithm") {
-                    let value = crate::commands::constant_values::read_constant_from_cache_or_tune(
-                        "algorithm",
-                        algorithm,
-                        def.endianness,
-                        state.current_tune.lock().await.as_ref(),
-                        cache,
-                    );
+                    let value =
+                        libretune_session::constant_values::read_constant_from_cache_or_tune(
+                            "algorithm",
+                            algorithm,
+                            def.endianness,
+                            state.current_tune.lock().await.as_ref(),
+                            cache,
+                        );
                     if algorithm_selects_tps_load(value) {
                         tracing::info!(
                             value,
@@ -275,6 +405,23 @@ pub async fn start_autotune(
     drop(cache_guard);
     drop(def_guard);
 
+    // Snapshot the session already configured, before it is overwritten: a
+    // mid-session re-configuration must keep the accumulated recommendations
+    // of any slot whose table and bins did not change.
+    let prev = {
+        let cfg_guard = state.autotune_config.lock().await;
+        cfg_guard.as_ref().map(|c| {
+            (
+                c.table_name.clone(),
+                c.secondary_table_name.clone(),
+                c.x_bins.clone(),
+                c.y_bins.clone(),
+                c.secondary_x_bins.clone(),
+                c.secondary_y_bins.clone(),
+            )
+        })
+    };
+
     // Store the config for realtime stream to use
     let strict = strict_lambda_match.unwrap_or(true);
     let config = AutoTuneConfig {
@@ -293,20 +440,62 @@ pub async fn start_autotune(
         last_timestamp_ms: None,
         reference_tables: reference_tables.clone(),
         strict_lambda_match: strict,
+        afr_channel,
+        table_kind,
     };
+
+    // Compare the incoming slots against the previous config before `config`
+    // (which owns the bins) is moved into state.
+    let primary_same = same_slot(
+        prev.as_ref().map(|p| p.0.as_str()),
+        prev.as_ref().map(|p| p.2.as_slice()),
+        prev.as_ref().map(|p| p.3.as_slice()),
+        config.table_name.as_str(),
+        config.x_bins.as_slice(),
+        config.y_bins.as_slice(),
+    );
+    let secondary_same = same_slot(
+        prev.as_ref().and_then(|p| p.1.as_deref()),
+        prev.as_ref().and_then(|p| p.4.as_deref()),
+        prev.as_ref().and_then(|p| p.5.as_deref()),
+        config.secondary_table_name.as_deref().unwrap_or(""),
+        config.secondary_x_bins.as_deref().unwrap_or(&[]),
+        config.secondary_y_bins.as_deref().unwrap_or(&[]),
+    );
 
     *state.autotune_config.lock().await = Some(config);
 
     let mut guard = state.autotune_state.lock().await;
     guard.set_reference_tables(reference_tables.clone());
     guard.set_strict_lambda_match(strict);
-    guard.start();
+    let primary_continues = primary_same && guard.is_running;
+    guard.table_name = Some(table_name.clone());
+    if primary_continues {
+        tracing::info!(
+            table = %table_name,
+            "start_autotune: primary slot unchanged — keeping accumulated recommendations"
+        );
+    } else {
+        // Before `start()`: `set_table_kind` is a no-op on a running session.
+        // In the branch above the session is continuing on the same table, so
+        // its kind was already set when that session began.
+        guard.set_table_kind(table_kind);
+        guard.start();
+    }
 
     let mut secondary_guard = state.autotune_secondary_state.lock().await;
     secondary_guard.set_reference_tables(reference_tables);
     secondary_guard.set_strict_lambda_match(strict);
+    let secondary_continues = secondary_same && secondary_guard.is_running;
+    secondary_guard.table_name = secondary_table_name.clone();
     if secondary_table_name.is_some() {
-        secondary_guard.start();
+        if secondary_continues {
+            tracing::info!(
+                "start_autotune: secondary slot unchanged — keeping accumulated recommendations"
+            );
+        } else {
+            secondary_guard.start();
+        }
     } else {
         secondary_guard.stop();
     }
@@ -1349,5 +1538,512 @@ mod target_afr_resolution_tests {
             "must be unmistakable, got: {msg}"
         );
         assert_eq!(source.table_name(), None);
+    }
+}
+
+/// Mid-session re-configuration (issue #132 follow-up): switching tables or
+/// load source while a session runs re-invokes `start_autotune`, and a slot
+/// whose table and bins did not change must keep its accumulated
+/// recommendations. Switching used to demand a stop/start that silently
+/// discarded both tables' tuning progress.
+#[cfg(test)]
+mod restart_preservation_tests {
+    use super::*;
+    use crate::state::AppState;
+    use libretune_core::autotune::AutoTuneRecommendation;
+    use libretune_core::ini::Shape;
+
+    /// A definition with two Ve-role fuel tables (`veTable1Tbl`/`veTable2Tbl`),
+    /// no constants — axis bins come from the deterministic fallbacks, so the
+    /// same table always yields the same bins across invocations.
+    fn def_with_two_ve_tables() -> EcuDefinition {
+        let mut def = EcuDefinition::default();
+        for name in ["veTable1Tbl", "veTable2Tbl"] {
+            def.tables.insert(
+                name.to_string(),
+                libretune_core::ini::TableDefinition {
+                    name: name.to_string(),
+                    map: format!("{name}Map"),
+                    x_size: 2,
+                    y_size: 2,
+                    role: TableRole::Ve,
+                    ..Default::default()
+                },
+            );
+        }
+        def
+    }
+
+    fn app_state(def: EcuDefinition, cache: Option<TuneCache>) -> AppState {
+        let mut state = AppState::for_test();
+        *state.definition.get_mut() = Some(def);
+        *state.tune_cache.get_mut() = cache;
+        state
+    }
+
+    async fn start(state: &AppState, primary: &str, secondary: Option<&str>) -> Result<(), String> {
+        start_autotune_inner(
+            state,
+            primary.to_string(),
+            secondary.map(|s| s.to_string()),
+            None,
+            AutoTuneSettings::default(),
+            AutoTuneFilters::default(),
+            AutoTuneAuthorityLimits::default(),
+            None,
+            None,
+            None,
+        )
+        .await
+    }
+
+    fn seeded_recommendation() -> AutoTuneRecommendation {
+        AutoTuneRecommendation {
+            cell_x: 0,
+            cell_y: 0,
+            beginning_value: 50.0,
+            recommended_value: 51.0,
+            hit_count: 3,
+            hit_weighting: 3.0,
+            target_afr: 14.7,
+            hit_percentage: 100.0,
+            raw_required_cma: 51.0,
+        }
+    }
+
+    async fn seed(state: &AppState, secondary: bool) {
+        let mut guard = if secondary {
+            state.autotune_secondary_state.lock().await
+        } else {
+            state.autotune_state.lock().await
+        };
+        guard
+            .recommendations
+            .insert((0, 0), seeded_recommendation());
+    }
+
+    async fn recommendation_count(state: &AppState, secondary: bool) -> usize {
+        let guard = if secondary {
+            state.autotune_secondary_state.lock().await
+        } else {
+            state.autotune_state.lock().await
+        };
+        guard.recommendations.len()
+    }
+
+    #[test]
+    fn same_slot_requires_table_and_both_bin_axes_to_match() {
+        let bins = [20.0, 100.0];
+        assert!(same_slot(
+            Some("veTable1Tbl"),
+            Some(&bins),
+            Some(&bins),
+            "veTable1Tbl",
+            &bins,
+            &bins
+        ));
+        // Table changed (the mid-session switch case): fresh start.
+        assert!(!same_slot(
+            Some("veTable1Tbl"),
+            Some(&bins),
+            Some(&bins),
+            "veTable2Tbl",
+            &bins,
+            &bins
+        ));
+        // Either bin axis changed (e.g. a re-binned tune mid-session):
+        // recommendations are cell-indexed against the old bins.
+        let other = [0.0, 100.0];
+        assert!(!same_slot(
+            Some("veTable1Tbl"),
+            Some(&other),
+            Some(&bins),
+            "veTable1Tbl",
+            &bins,
+            &bins
+        ));
+        assert!(!same_slot(
+            Some("veTable1Tbl"),
+            Some(&bins),
+            Some(&other),
+            "veTable1Tbl",
+            &bins,
+            &bins
+        ));
+        // No previous config at all.
+        assert!(!same_slot(None, None, None, "veTable1Tbl", &bins, &bins));
+    }
+
+    #[tokio::test]
+    async fn switching_the_secondary_keeps_the_primarys_recommendations() {
+        let state = app_state(def_with_two_ve_tables(), None);
+        start(&state, "veTable1Tbl", Some("veTable2Tbl"))
+            .await
+            .unwrap();
+        seed(&state, false).await;
+        seed(&state, true).await;
+
+        // Swap the secondary slot to a different table... the definition only
+        // has two Ve tables, so the swap case here is: same tables re-invoked
+        // must keep BOTH, and a lone primary keeps its own.
+        start(&state, "veTable1Tbl", Some("veTable2Tbl"))
+            .await
+            .unwrap();
+        assert_eq!(recommendation_count(&state, false).await, 1);
+        assert_eq!(recommendation_count(&state, true).await, 1);
+    }
+
+    #[tokio::test]
+    async fn changing_the_table_resets_that_slot() {
+        let state = app_state(def_with_two_ve_tables(), None);
+        start(&state, "veTable1Tbl", Some("veTable2Tbl"))
+            .await
+            .unwrap();
+        seed(&state, false).await;
+        seed(&state, true).await;
+
+        // Primary becomes the old secondary; secondary is dropped. The primary
+        // slot now tunes a different table, so its seeded recommendations
+        // must not survive into it.
+        start(&state, "veTable2Tbl", None).await.unwrap();
+        assert_eq!(recommendation_count(&state, false).await, 0);
+        // The secondary slot is stopped (not started): recommendations are
+        // retained per stop() semantics — they stay until the slot restarts.
+        let secondary = state.autotune_secondary_state.lock().await;
+        assert!(!secondary.is_running);
+        assert_eq!(secondary.recommendations.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_stopped_session_starting_the_same_table_clears() {
+        let state = app_state(def_with_two_ve_tables(), None);
+        start(&state, "veTable1Tbl", None).await.unwrap();
+        seed(&state, false).await;
+
+        // Explicit stop, then start the same table: a deliberate stop/start
+        // cycle still means "fresh session" even though nothing changed.
+        crate::commands::autotune_misc::stop_autotune_inner(&state)
+            .await
+            .unwrap();
+        start(&state, "veTable1Tbl", None).await.unwrap();
+        assert_eq!(recommendation_count(&state, false).await, 0);
+    }
+
+    #[tokio::test]
+    async fn secondary_removed_primary_untouched() {
+        let state = app_state(def_with_two_ve_tables(), None);
+        start(&state, "veTable1Tbl", Some("veTable2Tbl"))
+            .await
+            .unwrap();
+        seed(&state, false).await;
+        seed(&state, true).await;
+
+        // Re-configure without a secondary: the primary keeps its progress,
+        // the secondary stops (recommendations retained until it restarts).
+        start(&state, "veTable1Tbl", None).await.unwrap();
+        assert_eq!(recommendation_count(&state, false).await, 1);
+        let secondary = state.autotune_secondary_state.lock().await;
+        assert!(!secondary.is_running);
+    }
+
+    // ---- Per-cylinder fuel trim sessions ----
+
+    use libretune_core::ini::OutputChannel;
+
+    /// A 3x3 trim table. `value_min`/`value_max` are the range its INI
+    /// constant declares; `None` omits the constant altogether.
+    fn def_with_trim_table(
+        table_name: &str,
+        cylinder: u8,
+        value_range: Option<(f64, f64)>,
+        afr_channels: &[&str],
+    ) -> EcuDefinition {
+        let mut def = EcuDefinition::default();
+        let value_const = format!("{table_name}Values");
+        def.tables.insert(
+            table_name.to_string(),
+            libretune_core::ini::TableDefinition {
+                name: table_name.to_string(),
+                map: value_const.clone(),
+                x_size: 3,
+                y_size: 3,
+                role: TableRole::FuelTrim { cylinder },
+                ..Default::default()
+            },
+        );
+        if let Some((min, max)) = value_range {
+            def.constants.insert(
+                value_const.clone(),
+                Constant {
+                    name: value_const,
+                    units: "%".to_string(),
+                    min,
+                    max,
+                    // A signed byte per cell at the start of page 0, as
+                    // MegaSquirt's trims are, so a tune cache can hold them.
+                    data_type: libretune_core::ini::DataType::S08,
+                    shape: Shape::Array2D { rows: 3, cols: 3 },
+                    ..Default::default()
+                },
+            );
+        }
+        for ch in afr_channels {
+            def.output_channels.insert(
+                (*ch).to_string(),
+                OutputChannel {
+                    name: (*ch).to_string(),
+                    units: "AFR".to_string(),
+                    ..Default::default()
+                },
+            );
+        }
+        def
+    }
+
+    /// Speeduino's real situation: eight trim tables but only `afr` and
+    /// `afr2`. A trim for a cylinder with no sensor of its own must be
+    /// refused, and the message must say what is missing.
+    #[tokio::test]
+    async fn a_trim_table_without_a_sensor_for_its_cylinder_is_refused() {
+        let def = def_with_trim_table(
+            "fuelTrimTable3Tbl",
+            3,
+            Some((-50.0, 50.0)),
+            &["afr", "afr2"],
+        );
+        let state = app_state(def, None);
+        let err = start(&state, "fuelTrimTable3Tbl", None).await.unwrap_err();
+        assert!(
+            err.contains("cylinder 3"),
+            "should name the cylinder: {err}"
+        );
+        assert!(
+            err.contains("afr3"),
+            "should name the channel it looked for: {err}"
+        );
+        assert!(
+            err.contains("shared"),
+            "should explain why a bank sensor will not do: {err}"
+        );
+        // Nothing was started.
+        assert!(!state.autotune_state.lock().await.is_running);
+    }
+
+    /// MegaSquirt 3's: `inj_trimcTbl` is cylinder 3's trim and `afr3` exists.
+    /// The session starts, records which channel measures it, and takes its
+    /// range from the INI's constant.
+    #[tokio::test]
+    async fn a_trim_table_with_its_own_sensor_starts_with_that_channel_and_range() {
+        let def = def_with_trim_table(
+            "inj_trimcTbl",
+            3,
+            Some((-12.7, 12.7)),
+            &["afr1", "afr2", "afr3"],
+        );
+        let state = app_state(def, None);
+        start(&state, "inj_trimcTbl", None).await.unwrap();
+
+        assert!(state.autotune_state.lock().await.is_running);
+        let cfg = state.autotune_config.lock().await;
+        let cfg = cfg.as_ref().unwrap();
+        assert_eq!(cfg.afr_channel.as_deref(), Some("afr3"));
+        assert_eq!(
+            cfg.table_kind,
+            TuneTableKind::FuelTrim {
+                min: -12.7,
+                max: 12.7
+            }
+        );
+        // The state itself was told, not just the config.
+        drop(cfg);
+        assert_eq!(
+            state.autotune_state.lock().await.table_kind(),
+            TuneTableKind::FuelTrim {
+                min: -12.7,
+                max: 12.7
+            }
+        );
+    }
+
+    /// A trim whose value constant is missing, or whose declared range does
+    /// not straddle zero, is not tuned against invented limits.
+    #[tokio::test]
+    async fn a_trim_table_with_no_usable_range_is_tuned_as_a_ve_table() {
+        for (label, range) in [
+            ("constant missing", None),
+            ("range excludes zero", Some((0.0, 100.0))),
+            ("range reversed", Some((12.7, -12.7))),
+        ] {
+            let def = def_with_trim_table("inj_trimaTbl", 1, range, &["afr1"]);
+            let state = app_state(def, None);
+            start(&state, "inj_trimaTbl", None).await.unwrap();
+            let cfg = state.autotune_config.lock().await;
+            assert_eq!(
+                cfg.as_ref().unwrap().table_kind,
+                TuneTableKind::Ve,
+                "{label}: must fall back to VE rather than use a bogus range"
+            );
+        }
+    }
+
+    /// The secondary slot is fed the engine's AFR and corrected as VE. A trim
+    /// there would be multiplied by measured/target like an efficiency, which
+    /// is exactly how the VE rules break a signed trim. It is refused, and the
+    /// message says where it belongs instead.
+    #[tokio::test]
+    async fn a_trim_table_is_refused_as_the_secondary() {
+        let mut def = def_with_two_ve_tables();
+        let trim = def_with_trim_table("inj_trimcTbl", 3, Some((-12.7, 12.7)), &["afr1", "afr3"]);
+        def.tables.extend(trim.tables);
+        def.output_channels.extend(trim.output_channels);
+        let state = app_state(def, None);
+        let err = start(&state, "veTable1Tbl", Some("inj_trimcTbl"))
+            .await
+            .unwrap_err();
+        assert!(
+            err.contains("per-cylinder fuel trim"),
+            "must say what it is: {err}"
+        );
+        assert!(err.contains("primary"), "must say where it belongs: {err}");
+        assert!(
+            !state.autotune_state.lock().await.is_running,
+            "nothing is started"
+        );
+        assert!(!state.autotune_secondary_state.lock().await.is_running);
+    }
+
+    /// An ordinary VE table is unaffected: no channel override, VE kind.
+    #[tokio::test]
+    async fn a_ve_table_still_starts_as_a_ve_session() {
+        let state = app_state(def_with_two_ve_tables(), None);
+        start(&state, "veTable1Tbl", None).await.unwrap();
+        let cfg = state.autotune_config.lock().await;
+        let cfg = cfg.as_ref().unwrap();
+        assert_eq!(cfg.afr_channel, None);
+        assert_eq!(cfg.table_kind, TuneTableKind::Ve);
+    }
+
+    /// One realtime tick for a 3x3 table. With no bin constants the session
+    /// uses fallback bins (rpm 500/3500/6500, load 20/60/100), so 3500 rpm at
+    /// 60 kPa is the centre cell. The definition here declares no
+    /// `[VeAnalyze]` filter, so `min_clt` stays at its default of 160 °F:
+    /// the coolant reading is a warm 180 °F, not a Celsius-looking 90.
+    fn tick(
+        engine_afr: Option<f64>,
+        ve: Option<f64>,
+        afr3: Option<f64>,
+    ) -> std::collections::HashMap<String, f64> {
+        let mut d = std::collections::HashMap::new();
+        d.insert("rpm".to_string(), 3500.0);
+        d.insert("map".to_string(), 60.0);
+        d.insert("clt".to_string(), 180.0);
+        d.insert("tps".to_string(), 40.0);
+        if let Some(v) = engine_afr {
+            d.insert("afr".to_string(), v);
+        }
+        if let Some(v) = ve {
+            d.insert("ve".to_string(), v);
+        }
+        if let Some(v) = afr3 {
+            d.insert("afr3".to_string(), v);
+        }
+        d
+    }
+
+    /// A tune cache holding a zeroed page, so the trim table the definition
+    /// declares (nine signed bytes at offset 0) reads back as a fresh, all-zero
+    /// trim. A session anchors each correction to the cell's current value, so
+    /// without a readable table there is nothing to correct from.
+    fn cache_with_zeroed_trim(def: &EcuDefinition) -> TuneCache {
+        let mut cache = TuneCache::from_definition(def);
+        cache.load_page(0, vec![0u8; 9]);
+        cache
+    }
+
+    /// The stream used to drop any tick without an engine AFR and a VE
+    /// channel. A trim session uses neither, so on an ECU that reports
+    /// `afr3` but no `ve` (MegaSquirt's own name for it differs) every sample
+    /// would have been discarded and the session would silently collect
+    /// nothing.
+    #[tokio::test]
+    async fn a_trim_session_is_fed_without_an_engine_afr_or_a_ve_channel() {
+        let def = def_with_trim_table(
+            "inj_trimcTbl",
+            3,
+            Some((-12.7, 12.7)),
+            &["afr1", "afr2", "afr3"],
+        );
+        let state = app_state(def.clone(), Some(cache_with_zeroed_trim(&def)));
+        start(&state, "inj_trimcTbl", None).await.unwrap();
+
+        // No `afr`, no `ve`; only the cylinder's own reading, 10% lean.
+        for i in 0..40 {
+            crate::commands::realtime_stream::feed_autotune_data(
+                &state,
+                &tick(None, None, Some(15.4)),
+                i * 100,
+            )
+            .await;
+        }
+        let st = state.autotune_state.lock().await;
+        let recs = st.get_recommendations();
+        assert!(
+            !recs.is_empty(),
+            "samples must reach the trim session without an engine AFR or VE channel"
+        );
+        assert!(
+            recs[0].recommended_value > 0.0,
+            "10% lean must give a positive trim, got {}",
+            recs[0].recommended_value
+        );
+    }
+
+    /// The correction comes from the cylinder's sensor, not the engine's.
+    /// Here the engine reads exactly on target while cylinder 3 is 10% lean:
+    /// only cylinder 3's reading can produce a trim.
+    #[tokio::test]
+    async fn a_trim_session_is_corrected_from_its_cylinders_sensor_not_the_engines() {
+        let def = def_with_trim_table("inj_trimcTbl", 3, Some((-12.7, 12.7)), &["afr", "afr3"]);
+        let state = app_state(def.clone(), Some(cache_with_zeroed_trim(&def)));
+        start(&state, "inj_trimcTbl", None).await.unwrap();
+
+        for i in 0..40 {
+            crate::commands::realtime_stream::feed_autotune_data(
+                &state,
+                &tick(Some(14.0), Some(80.0), Some(15.4)),
+                i * 100,
+            )
+            .await;
+        }
+        let recs = state.autotune_state.lock().await.get_recommendations();
+        assert!(!recs.is_empty());
+        assert!(
+            recs[0].recommended_value > 0.0,
+            "the engine is on target but cylinder 3 is lean; got {}",
+            recs[0].recommended_value
+        );
+    }
+
+    /// A tick with no reading from the cylinder's sensor carries nothing to
+    /// correct from, so it is not fed (and is not corrected from the engine's
+    /// reading in its place).
+    #[tokio::test]
+    async fn a_tick_without_the_cylinders_reading_is_not_fed_to_a_trim_session() {
+        let def = def_with_trim_table("inj_trimcTbl", 3, Some((-12.7, 12.7)), &["afr", "afr3"]);
+        let state = app_state(def, None);
+        start(&state, "inj_trimcTbl", None).await.unwrap();
+
+        // Engine AFR present and very lean; cylinder 3's absent.
+        for i in 0..40 {
+            crate::commands::realtime_stream::feed_autotune_data(
+                &state,
+                &tick(Some(18.0), Some(80.0), None),
+                i * 100,
+            )
+            .await;
+        }
+        let st = state.autotune_state.lock().await;
+        assert_eq!(st.total_samples(), 0, "no cylinder reading means no sample");
+        assert!(st.get_recommendations().is_empty());
     }
 }

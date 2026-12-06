@@ -2,9 +2,10 @@
 //!
 //! Parses the [Constants] section which defines editable ECU parameters.
 
-use super::split_ini_line;
+use super::split_constant_fields;
 use super::types::{DataType, DynamicSizeRefs, Endianness, Shape};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// A constant/parameter definition from the INI file
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -164,12 +165,26 @@ impl Constant {
         }
     }
 
-    /// Convert a raw value to display value
+    /// Convert a raw value to display value: `(raw + translate) * scale`.
+    ///
+    /// The translate is applied to the raw value, before scaling, as the INI
+    /// format defines it. Speeduino's `idleAdvBins` (`scale 10, translate -50`)
+    /// stores an RPM delta as `delta / 10 + 50` (`computeIdleAdvanceRpmDelta`
+    /// in `corrections.cpp`), so raw 30 is -200 RPM, not 250. Its Fahrenheit
+    /// temperatures (`scale 1.8, translate -22.23`, raw = degC + 40) only give
+    /// degF this way. This is also the formula MLG logs use (see
+    /// `datalog::mlg`). The two orders agree only when the scale is 1 or the
+    /// translate is 0.
     pub fn raw_to_display(&self, raw: f64) -> f64 {
-        raw * self.scale + self.translate
+        (raw + self.translate) * self.scale
     }
 
-    /// Convert a display value to raw value
+    /// The exact inverse of [`raw_to_display`](Self::raw_to_display), with no
+    /// range clamp: for callers that check or clamp the raw value themselves.
+    pub fn display_to_raw_unclamped(&self, display: f64) -> f64 {
+        display / self.scale - self.translate
+    }
+
     /// Convert a display value to raw storage, clamped to the declared range.
     ///
     /// The clamp lives here because this is the one funnel every write path
@@ -192,7 +207,45 @@ impl Constant {
         } else {
             display
         };
-        (value - self.translate) / self.scale
+        self.display_to_raw_unclamped(value)
+    }
+
+    /// The raw value a `bits` constant's MSQ text stands for.
+    ///
+    /// An MSQ stores a bits value as its option label, so the label is looked
+    /// up first (exactly, then ignoring ASCII case). Where the slot has no
+    /// usable label, registered TS writes the number itself instead: a pin
+    /// list padded with `"INVALID"` saves raw 63 as `"63"`, and a bits field
+    /// declared with no options saves raw 2 as `"2"`. So a number that is not
+    /// a label is read as the raw value, if it fits the field.
+    pub fn bit_value_for_label(&self, label: &str) -> Option<u32> {
+        if let Some(i) = self.bit_options.iter().position(|o| o == label) {
+            return u32::try_from(i).ok();
+        }
+        if let Some(i) = self
+            .bit_options
+            .iter()
+            .position(|o| o.eq_ignore_ascii_case(label))
+        {
+            return u32::try_from(i).ok();
+        }
+        let value: u32 = label.trim().parse().ok()?;
+        let fits = match self.bit_size {
+            Some(bits) if bits < 32 => value < (1u32 << bits),
+            _ => true,
+        };
+        fits.then_some(value)
+    }
+
+    /// The MSQ text for a raw `bits` value, as registered TS writes it: the
+    /// option label, or the number itself where the slot is `"INVALID"` or
+    /// past the end of the options, so that it reads back as the same value.
+    /// (Writing `"INVALID"` would read back as the first INVALID slot.)
+    pub fn bit_label_for_value(&self, value: u32) -> String {
+        match self.bit_options.get(value as usize) {
+            Some(label) if label != "INVALID" => label.clone(),
+            _ => value.to_string(),
+        }
     }
 
     /// Check if a display value is within allowed range
@@ -237,11 +290,12 @@ impl Default for Constant {
 /// Parse a constant definition line from INI
 ///
 /// Format: name = class, type, offset, shape, units, scale, translate, min, max, digits
-/// Note: Uses split_ini_line to properly handle expressions with commas inside braces,
+/// Note: Uses split_constant_fields to properly handle expressions with commas inside braces,
 /// such as: { bitStringValue(algorithmUnits , algorithm) }
 /// The last_offset parameter supports the "lastOffset" keyword which means "use running offset counter"
 /// Supports per-field big-endian types (BU08, BS16, etc.) that override global endianness.
 /// The help parameter is the extracted help text from the field name (if any).
+#[cfg(test)]
 pub fn parse_constant_line(
     name: &str,
     value: &str,
@@ -249,7 +303,20 @@ pub fn parse_constant_line(
     last_offset: u16,
     help: Option<String>,
 ) -> Option<Constant> {
-    let parts_vec = split_ini_line(value);
+    parse_constant_line_with_defines(name, value, page, last_offset, help, &HashMap::new())
+}
+
+/// [`parse_constant_line`], expanding `$name` option lists from the INI's
+/// `#define`s before indexed options are placed.
+pub fn parse_constant_line_with_defines(
+    name: &str,
+    value: &str,
+    page: u8,
+    last_offset: u16,
+    help: Option<String>,
+    defines: &HashMap<String, Vec<String>>,
+) -> Option<Constant> {
+    let parts_vec = split_constant_fields(value);
     let parts: Vec<&str> = parts_vec.iter().map(|s| s.as_str()).collect();
 
     if parts.len() < 3 {
@@ -289,13 +356,8 @@ pub fn parse_constant_line(
         }
         // Collect bit options (everything after the bit spec)
         // These are the labels for each possible value (e.g., "Off", "On")
-        for part in parts.iter().skip(4) {
-            let opt = part.trim().trim_matches('"').to_string();
-            if !opt.is_empty() && !opt.starts_with('{') {
-                // Skip empty options and visibility conditions
-                constant.bit_options.push(opt);
-            }
-        }
+        constant.bit_options =
+            collect_bit_options(&parts[4.min(parts.len())..], constant.bit_size, defines);
         return Some(constant);
     } else if class == "array" && parts.len() > 3 {
         let (shape, dyn_refs) = Shape::parse_with_dynamic(parts[3]);
@@ -362,8 +424,20 @@ fn apply_scale_and_range(constant: &mut Constant, parts: &[&str], scale_idx: usi
 /// or: name = bits, U08, [bit_spec], "Option1", "Option2", ...
 /// PcVariables are stored locally (not on ECU), so they use page 255 and offset 0
 /// The help parameter is the extracted help text from the field name (if any).
+#[cfg(test)]
 pub fn parse_pc_variable_line(name: &str, value: &str, help: Option<String>) -> Option<Constant> {
-    let parts_vec = split_ini_line(value);
+    parse_pc_variable_line_with_defines(name, value, help, &HashMap::new())
+}
+
+/// [`parse_pc_variable_line`], expanding `$name` option lists from the INI's
+/// `#define`s before indexed options are placed.
+pub fn parse_pc_variable_line_with_defines(
+    name: &str,
+    value: &str,
+    help: Option<String>,
+    defines: &HashMap<String, Vec<String>>,
+) -> Option<Constant> {
+    let parts_vec = split_constant_fields(value);
     let parts: Vec<&str> = parts_vec.iter().map(|s| s.as_str()).collect();
 
     if parts.len() < 2 {
@@ -394,12 +468,8 @@ pub fn parse_pc_variable_line(name: &str, value: &str, help: Option<String>) -> 
             }
         }
         // Collect bit options
-        for part in parts.iter().skip(3) {
-            let opt = part.trim().trim_matches('"').to_string();
-            if !opt.is_empty() && !opt.starts_with('{') {
-                constant.bit_options.push(opt);
-            }
-        }
+        constant.bit_options =
+            collect_bit_options(&parts[3.min(parts.len())..], constant.bit_size, defines);
         return Some(constant);
     } else if class == "array" && parts.len() > 2 {
         // Format: array, type, [shape], units, scale, ...
@@ -421,6 +491,104 @@ pub fn parse_pc_variable_line(name: &str, value: &str, help: Option<String>) -> 
     apply_scale_and_range(&mut constant, &parts, 3);
 
     Some(constant)
+}
+
+/// Hole marker for values a bit field does not name. Positional INIs already
+/// spell their gaps this way, so every consumer treats it as "not selectable".
+const INVALID_OPTION: &str = "INVALID";
+
+/// Most entries an indexed option list may expand to when the field's width
+/// is unknown. Real enums (rusEFI pins, `engineType`) stay well under this.
+const MAX_INDEXED_OPTIONS: usize = 1 << 12;
+
+/// Split an indexed option `79="C6 CAM 2"` into `(79, "C6 CAM 2")`.
+///
+/// Only a bare integer before the `=` counts, so positional labels that
+/// merely contain `=` (`"== (equal)"`) are left alone.
+fn parse_indexed_option(part: &str) -> Option<(usize, String)> {
+    let (index, label) = part.trim().split_once('=')?;
+    let index = index.trim();
+    if index.is_empty() || !index.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let label = label.trim();
+    if !label.starts_with('"') {
+        return None;
+    }
+    Some((index.parse().ok()?, label.trim_matches('"').to_string()))
+}
+
+/// Turn the option fields of a `bits` line into labels indexed by raw value.
+///
+/// Most INIs list labels positionally (`"Off", "On"`), where list position *is*
+/// the value. rusEFI and FOME also emit `value="label"` pairs, listed in any
+/// order (`engineType`: `0="DEFAULT_FRANKENSO",22="BMW_M52",...`). Storing
+/// those positionally put `22="BMW_M52` at index 1: the dropdown showed raw
+/// text, picking an entry wrote its list position instead of its value, and
+/// MSQ load/save could not match the firmware's labels. Indexed entries are
+/// now placed at their value, with [`INVALID_OPTION`] filling the gaps.
+///
+/// `$name` references are expanded from `defines` first, because indexed
+/// entries count from the expanded list: MS3's `boost_feats_tsw` is
+/// `$PIN_DIGIN_OFF, 14="Blend Curve(6)", 15="Gear"`, where value 14 is a hole
+/// in the 64-entry pin list. Expanding afterwards pushed it to index 77.
+fn collect_bit_options(
+    parts: &[&str],
+    bit_size: Option<u8>,
+    defines: &HashMap<String, Vec<String>>,
+) -> Vec<String> {
+    let mut expanded: Vec<String> = Vec::new();
+    for part in parts.iter().map(|p| p.trim()) {
+        if part.is_empty() || part.starts_with('{') {
+            continue;
+        }
+        match part
+            .trim_matches('"')
+            .strip_prefix('$')
+            .and_then(|name| defines.get(name.trim()))
+        {
+            Some(items) => expanded.extend(items.iter().map(|i| i.trim().to_string())),
+            None => expanded.push(part.to_string()),
+        }
+    }
+    let parts: Vec<&str> = expanded.iter().map(String::as_str).collect();
+
+    // A quoted `""` is a label like any other: it holds its value's place, and
+    // the INI may show it (Speeduino's `boostByGearLabels = …, "", "%",
+    // "Limit", ""` feeds `bitStringValue` for units). Only an unquoted empty
+    // field (a stray comma) was skipped above.
+    if !parts.iter().any(|p| parse_indexed_option(p).is_some()) {
+        return parts
+            .iter()
+            .map(|p| p.trim_matches('"').to_string())
+            .collect();
+    }
+
+    let limit = bit_size
+        .filter(|&b| b < 32)
+        .map(|b| (1usize << b).min(MAX_INDEXED_OPTIONS))
+        .unwrap_or(MAX_INDEXED_OPTIONS);
+    let mut options: Vec<String> = Vec::new();
+    let mut next = 0usize;
+    for part in parts {
+        // A positional entry mixed into an indexed list takes the next value.
+        let (index, label) = parse_indexed_option(part)
+            .unwrap_or_else(|| (next, part.trim_matches('"').to_string()));
+        next = index.saturating_add(1);
+        if index >= limit {
+            tracing::warn!(
+                "ini: bit option {}={:?} outside the field - dropped",
+                index,
+                label
+            );
+            continue;
+        }
+        if options.len() <= index {
+            options.resize(index + 1, INVALID_OPTION.to_string());
+        }
+        options[index] = label;
+    }
+    options
 }
 
 /// Widest bit index a TunerStudio bit field may name: bit fields are backed by
@@ -471,6 +639,306 @@ fn parse_bit_range_spec(spec: &str) -> Option<(u8, u8, i8)> {
         1
     };
     Some((start, size, display_offset))
+}
+
+/// A quoted `""` option is a label and keeps its value's place. Registered TS
+/// saves such a value as `""` (Speeduino 202103 `blankfield`).
+#[cfg(test)]
+mod empty_label_tests {
+    use crate::ini::EcuDefinition;
+
+    fn options(ini_line: &str) -> Vec<String> {
+        let def = EcuDefinition::from_str(&format!("[Constants]\npage = 1\n{ini_line}\n")).unwrap();
+        def.constants.values().next().unwrap().bit_options.clone()
+    }
+
+    /// Speeduino `reference/speeduino.ini` ([PcVariables]); the units of
+    /// `boostByGear1..` are `bitStringValue(boostByGearLabels, boostByGearEnabled)`,
+    /// so with "%" selected (1) the units must be "%", not "Limit".
+    #[test]
+    fn an_empty_label_holds_its_place() {
+        let def = EcuDefinition::from_str(concat!(
+            "[PcVariables]\n",
+            "    boostByGearLabels   = bits,    U08,   [0:1], \"\", \"%\", \"Limit\", \"\"\n",
+        ))
+        .unwrap();
+        assert_eq!(
+            def.constants["boostByGearLabels"].bit_options,
+            ["", "%", "Limit", ""]
+        );
+    }
+
+    /// Speeduino 202103 and many MegaSquirt INIs bundled with registered TS.
+    #[test]
+    fn a_field_of_empty_labels_keeps_them() {
+        assert_eq!(
+            options("      blankfield          = bits,   U08,   153, [4:4], \"\",\"\""),
+            ["", ""]
+        );
+    }
+
+    /// rusEFI generated INIs: debug mode 3 is "Idle: Controller Output".
+    #[test]
+    fn later_labels_keep_their_values() {
+        let opts = options(
+            "\tdebugFieldF1List = bits,\tU08,\t0, [0:7], \"Alt: Controller Output\",  \"From TPS\",\t\t\t\"\",\t\t\t\"Idle: Controller Output\"",
+        );
+        assert_eq!(opts[3], "Idle: Controller Output");
+    }
+
+    #[test]
+    fn a_stray_comma_is_not_a_label() {
+        assert_eq!(
+            options("      flag = bits, U08, 0, [0:0], \"Off\", \"On\","),
+            ["Off", "On"]
+        );
+    }
+}
+
+/// MSQ text for `bits` values, as registered TS reads and writes it. Lines
+/// verbatim from Speeduino release 202103 `reference/speeduino.ini`.
+#[cfg(test)]
+mod bit_label_tests {
+    use crate::ini::EcuDefinition;
+
+    fn speeduino_202103() -> EcuDefinition {
+        EcuDefinition::from_str(concat!(
+            "[MegaTune]\n",
+            "signature = \"speeduino 202103\"\n",
+            "#define DIGITAL_PIN = \"1\", \"2\", \"3\", \"4\", \"5\", \"6\", \"7\", \"8\", \"9\", \"10\", \"11\", \"12\", \"13\", \"14\", \"15\", \"16\", \"17\", \"18\", \"19\", \"20\", \"21\", \"22\", \"23\", \"24\", \"25\", \"26\", \"27\", \"28\", \"29\", \"30\", \"31\", \"32\", \"33\", \"34\", \"35\", \"36\", \"37\", \"38\", \"39\", \"40\", \"41\", \"42\", \"43\", \"44\", \"45\", \"46\", \"47\", \"48\", \"49\", \"50\", \"51\", \"52\", \"53\", \"INVALID\", \"INVALID\", \"INVALID\", \"INVALID\", \"INVALID\", \"INVALID\", \"INVALID\", \"INVALID\", \"INVALID\", \"INVALID\", \"INVALID\"\n",
+            "[Constants]\n",
+            "page = 10\n",
+            "      wmiEmptyPin      = bits,   U08,     157, [1:6], \"Board Default\", $DIGITAL_PIN\n",
+            "      unused_fan_bits = bits,   U08,    70, [3:4]\n",
+        ))
+        .unwrap()
+    }
+
+    /// A TS-saved Speeduino 202103 tune holds `wmiEmptyPin = "63"`: raw 63 is
+    /// an INVALID slot, so TS wrote the number.
+    #[test]
+    fn a_number_that_is_not_a_label_is_the_raw_value() {
+        let def = speeduino_202103();
+        let pin = &def.constants["wmiEmptyPin"];
+        assert_eq!(pin.bit_value_for_label("63"), Some(63));
+        assert_eq!(pin.bit_value_for_label("Board Default"), Some(0));
+        assert_eq!(pin.bit_value_for_label("board default"), Some(0));
+        assert_eq!(pin.bit_value_for_label("53"), Some(53), "a label wins");
+        assert_eq!(pin.bit_value_for_label("64"), None, "does not fit 6 bits");
+        assert_eq!(pin.bit_value_for_label("Nonsense"), None);
+
+        // Declared with no options at all; the same tune holds "2".
+        let fan = &def.constants["unused_fan_bits"];
+        assert_eq!(fan.bit_value_for_label("2"), Some(2));
+    }
+
+    #[test]
+    fn an_invalid_slot_is_written_as_its_number_and_reads_back() {
+        let def = speeduino_202103();
+        let pin = &def.constants["wmiEmptyPin"];
+        assert_eq!(pin.bit_label_for_value(0), "Board Default");
+        assert_eq!(pin.bit_label_for_value(63), "63", "not \"INVALID\"");
+        for raw in 0..64 {
+            let text = pin.bit_label_for_value(raw);
+            assert_eq!(pin.bit_value_for_label(&text), Some(raw), "{text:?}");
+        }
+        let fan = &def.constants["unused_fan_bits"];
+        assert_eq!(fan.bit_label_for_value(2), "2");
+    }
+}
+
+/// Verbatim lines from Speeduino release 202103 `reference/speeduino.ini`
+/// (also 202012), each missing a comma. Registered TS reads them field by
+/// field: a TS-saved tune for this INI records `units="RPM"` for
+/// `iacRPMlimitHysteresis`, `units="% / Steps"` for `idleUpAdder`,
+/// `units="bits"` for `unused12_1` and a value for `outputPin0`.
+#[cfg(test)]
+mod missing_comma_tests {
+    use super::*;
+
+    fn constant(line: &str) -> Option<Constant> {
+        let (name, value) = line.split_once('=').unwrap();
+        parse_constant_line(name.trim(), value, 1, 0, None)
+    }
+
+    /// msns-extra.29y.ini (bundled with registered TS), line 308.
+    #[test]
+    fn an_offset_glued_to_the_bit_range_still_separates_them() {
+        let c = constant(
+            "      TwoLambda    = bits, U08,     188[0:0], \"None*^(DT)\", \"Fitted (DT only)\"",
+        )
+        .expect("was dropped");
+        assert_eq!(c.offset, 188);
+        assert_eq!((c.bit_position, c.bit_size), (Some(0), Some(1)));
+        assert_eq!(c.bit_options, ["None*^(DT)", "Fitted (DT only)"]);
+
+        // Line 334: a two-bit field.
+        let c = constant(
+            "      Trig_plus  = bits,   U08,    173[0:1], \"0\", \"+22.5\", \"INVALID\", \"+45\"",
+        )
+        .expect("was dropped");
+        assert_eq!((c.offset, c.bit_size), (173, Some(2)));
+        assert_eq!(c.bit_options[3], "+45");
+    }
+
+    #[test]
+    fn whitespace_between_units_and_scale_still_separates_them() {
+        let c = constant(
+            "iacRPMlimitHysteresis     = scalar, U08,  122,        \"RPM\"  10,        0      10      2500,     0",
+        )
+        .unwrap();
+        assert_eq!(c.units, "RPM");
+        assert_eq!((c.scale, c.translate), (10.0, 0.0));
+        assert_eq!((c.min, c.max), (10.0, 2500.0));
+        assert_eq!(c.digits, 0);
+
+        let c = constant(
+            "idleUpAdder   = scalar, U08,      58,        \"% / Steps\"  1.0,       0.0,   0.0,     250.0,    0",
+        )
+        .unwrap();
+        assert_eq!(c.units, "% / Steps", "spaces inside quotes are kept");
+        assert_eq!((c.scale, c.min, c.max), (1.0, 0.0, 250.0));
+
+        let c = constant(
+            "injAngRPM     = array,  U08,      95, [4],   \"RPM\"        100,       0.0,   100,    10000,    0",
+        )
+        .unwrap();
+        assert_eq!(c.units, "RPM");
+        assert_eq!((c.scale, c.translate), (100.0, 0.0), "was scale 0");
+        assert_eq!((c.min, c.max), (100.0, 10000.0));
+    }
+
+    #[test]
+    fn whitespace_after_the_class_or_shape_still_separates_them() {
+        let c = constant("outputPin0  = bits      U08,    2,  [0:7],  \"Disabled\", \"INVALID\"")
+            .expect("was dropped");
+        assert_eq!(c.data_type, DataType::Bits);
+        assert_eq!(
+            (c.offset, c.bit_position, c.bit_size),
+            (2, Some(0), Some(8))
+        );
+        assert_eq!(c.bit_options[0], "Disabled");
+
+        let c = constant("unused12_1      = scalar    U08,    1, \"bits\", 1.000, 0.000")
+            .expect("was dropped");
+        assert_eq!((c.data_type, c.offset), (DataType::U08, 1));
+        assert_eq!(c.units, "bits");
+
+        let c = constant(
+            "unused13_35_49  = array,    U08,   34,  [ 16] \"%\",        1.0,       0.0,   0.0,     100.0,    0",
+        )
+        .unwrap();
+        assert_eq!(c.shape.element_count(), 16, "was 1");
+        assert_eq!(c.units, "%");
+    }
+
+    #[test]
+    fn well_formed_fields_are_not_split() {
+        assert_eq!(
+            crate::ini::split_constant_fields(
+                "scalar, U08, 3, { bitStringValue(a , b) }, \"deg C\", [ 16], [0:7]"
+            ),
+            [
+                "scalar",
+                "U08",
+                "3",
+                "{ bitStringValue(a , b) }",
+                "\"deg C\"",
+                "[ 16]",
+                "[0:7]"
+            ]
+        );
+        assert_eq!(
+            crate::ini::split_constant_fields("a, , b, \"\""),
+            ["a", "b", "\"\""],
+            "empty fields are skipped, a quoted empty string is kept"
+        );
+    }
+
+    /// MS3 (e.g. MS3Format0434.01P.ini, bundled with registered TS).
+    #[test]
+    fn a_trailing_slash_comment_is_not_options() {
+        let c = constant(
+            "feature4_0VEtblsize=bits,  U08,    246,      [2:2], \"16x16\",\"12x12\" // not used",
+        )
+        .unwrap();
+        assert_eq!(c.bit_options, ["16x16", "12x12"]);
+    }
+
+    /// AMPDBW 1.0.1 (bundled with registered TS): an empty field after the
+    /// units. Read as registered TS must, it is a 1..6 gear count; keeping the
+    /// empty field shifted it to translate 1, range 0..1.
+    #[test]
+    fn an_empty_field_is_skipped() {
+        let c = constant("numGears = scalar, U08, 3, \"\", , 1, 0, 1, 6, 0").unwrap();
+        assert_eq!((c.scale, c.translate, c.min, c.max), (1.0, 0.0, 1.0, 6.0));
+
+        // rusEFI generated INIs (e.g. rusefi_t-b-g.ini): empty field before the offset.
+        let c = constant("i2c1_speed = bits, U08, , 3812, [0:2], \"100\", \"400\"")
+            .expect("was dropped");
+        assert_eq!((c.offset, c.bit_size), (3812, Some(3)));
+    }
+}
+
+/// Verbatim Speeduino lines (speeduino/speeduino@af8563d `reference/speeduino.ini`)
+/// with both a scale and a translate: the translate is applied before scaling.
+#[cfg(test)]
+mod translate_before_scale_tests {
+    use super::*;
+
+    fn constant(line: &str) -> Constant {
+        let (name, value) = line.split_once('=').unwrap();
+        parse_constant_line(name.trim(), value, 4, 0, None).unwrap()
+    }
+
+    /// Firmware: `idleRPMdelta = (target - rpm) / 10 + 50`, constrained to
+    /// 0..100 (`computeIdleAdvanceRpmDelta`, `corrections.cpp`). Raw 0..100
+    /// must span the INI's declared -500..500 RPM.
+    #[test]
+    fn idle_advance_bins_are_an_rpm_delta_centred_on_raw_50() {
+        let c = constant(
+            "idleAdvBins     = array,  U08,      108, [6],    \"RPM\",    10.0,      -50,       -500,     500,         0",
+        );
+        assert_eq!(c.raw_to_display(0.0), -500.0);
+        assert_eq!(c.raw_to_display(50.0), 0.0);
+        assert_eq!(c.raw_to_display(100.0), 500.0);
+        // The firmware's own default bin (updates.cpp: idleAdvBins[0] = 30).
+        assert_eq!(c.raw_to_display(30.0), -200.0);
+        // A tune value saved by registered TS (MX5 project): -300 RPM is raw 20.
+        assert_eq!(c.display_to_raw(-300.0), 20.0);
+    }
+
+    /// Fahrenheit arm of a temperature setting. Raw is degC + 40 (the Celsius
+    /// arm is `"C", 1.0, -40`), so degF = (raw - 22.23) * 1.8, and the INI's
+    /// declared range -40..419 is exactly raw 0..255.
+    #[test]
+    fn fahrenheit_temperatures_convert_from_the_celsius_offset_raw() {
+        let f = constant(
+            "aeColdTaperMax = scalar, U08,       39,       \"F\", 1.8,    -22.23,    -40,    419,      0",
+        );
+        let c = constant(
+            "aeColdTaperMax = scalar, U08,       39,       \"C\", 1.0,       -40,    -40,    215,      0",
+        );
+        for raw in [0.0, 40.0, 140.0, 255.0] {
+            let celsius = c.raw_to_display(raw);
+            let fahrenheit = f.raw_to_display(raw);
+            // The INI rounds the exact -22.222 translate to -22.23.
+            assert!(
+                (fahrenheit - (celsius * 1.8 + 32.0)).abs() < 0.05,
+                "raw {raw}: {celsius} degC should be {} degF, got {fahrenheit}",
+                celsius * 1.8 + 32.0
+            );
+        }
+        assert!((f.raw_to_display(0.0) - -40.0).abs() < 0.05, "declared min");
+        assert!(
+            (f.raw_to_display(255.0) - 419.0).abs() < 0.05,
+            "declared max"
+        );
+        assert!(
+            (f.display_to_raw(212.0) - 140.0).abs() < 0.05,
+            "boiling is raw 140"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -777,5 +1245,104 @@ mod declared_range_tests {
             .expect("parses");
         assert_eq!(ok.bit_position, Some(4));
         assert_eq!(ok.bit_size, Some(4));
+    }
+}
+
+#[cfg(test)]
+mod indexed_bit_option_tests {
+    use super::*;
+
+    /// Verbatim from rusEFI `rusefi_uaefi.ini` (rusefi/rusefi@3613934): the
+    /// options are `value="label"` pairs, not a positional list.
+    const SENT_INPUT_PINS: &str =
+        "bits, U16, 2048, [0:8], 0=\"NONE\",79=\"C6 CAM 2 / HALL2\",80=\"C7 HALL3\"";
+
+    /// Head of rusEFI `rusefi_proteus_f4.ini` `engineType`: listed
+    /// alphabetically, numbered by `engine_type_e` (`BMW_M52 = 22`,
+    /// `DODGE_NEON_1995 = 2` in firmware/controllers/algo/engine_type_e.h).
+    const ENGINE_TYPE: &str = "bits, U16, 0, [0:6], 0=\"DEFAULT_FRANKENSO\",22=\"BMW_M52\",\
+                               50=\"BMW_M73_MRE\",2=\"DODGE_NEON_1995\"";
+
+    #[test]
+    fn indexed_options_land_at_their_declared_value() {
+        let c = parse_constant_line("sentInputPins1", SENT_INPUT_PINS, 0, 0, None).unwrap();
+        // Value 79 must read back as its own label, and the label must be clean.
+        assert_eq!(c.bit_options.first().map(String::as_str), Some("NONE"));
+        assert_eq!(
+            c.bit_options.get(79).map(String::as_str),
+            Some("C6 CAM 2 / HALL2")
+        );
+        assert_eq!(c.bit_options.get(80).map(String::as_str), Some("C7 HALL3"));
+        // Undeclared values are holes, marked the way positional INIs already do.
+        assert_eq!(c.bit_options.get(1).map(String::as_str), Some("INVALID"));
+        assert_eq!(c.bit_options.len(), 81);
+    }
+
+    #[test]
+    fn label_lookup_returns_the_firmware_enum_value() {
+        // What load_tune does with an MSQ value such as "BMW_M52".
+        let c = parse_constant_line("engineType", ENGINE_TYPE, 0, 0, None).unwrap();
+        let pos = |label: &str| c.bit_options.iter().position(|o| o == label);
+        assert_eq!(pos("BMW_M52"), Some(22));
+        assert_eq!(pos("DODGE_NEON_1995"), Some(2));
+        assert_eq!(pos("DEFAULT_FRANKENSO"), Some(0));
+    }
+
+    #[test]
+    fn pc_variables_accept_the_indexed_form_too() {
+        let c = parse_pc_variable_line("p", "bits, U08, [0:7], 0=\"Off\",5=\"On\"", None).unwrap();
+        assert_eq!(c.bit_options.get(5).map(String::as_str), Some("On"));
+        assert_eq!(c.bit_options.get(1).map(String::as_str), Some("INVALID"));
+    }
+
+    #[test]
+    fn values_outside_the_bit_field_are_dropped_not_allocated() {
+        // [0:1] holds 0..=3; a stray 4000000000 must not size the vector.
+        let c = parse_constant_line(
+            "x",
+            "bits, U08, 0, [0:1], 0=\"A\",3=\"D\",4000000000=\"junk\"",
+            0,
+            0,
+            None,
+        )
+        .unwrap();
+        assert_eq!(c.bit_options, vec!["A", "INVALID", "INVALID", "D"]);
+    }
+
+    /// MS3 (MS3Format0600.12U.ini) appends indexed entries to a `$define`
+    /// list. Value 14 is a hole in the expanded pin list, so the define must
+    /// be expanded before the indexed entries are placed.
+    #[test]
+    fn indexed_options_after_a_define_count_from_the_expanded_list() {
+        let ini = concat!(
+            "[MegaTune]\n",
+            "signature = \"MS3 Format 0600.12U\"\n",
+            "#define PIN_DIGIN1 = \"Digital Switched In 3\", \"Digital Input 4\", \"Digital Input 5\", \"Digital Frequency In 2\", \"INVALID\", \"INVALID\", \"INVALID\", \"Digital Switched 12V In\", \"Digital Switched In 2\", \"Digital Frequency In 3\", \"Digital Frequency In 1\", \"CMP\", \"Digital Switched In 1\", \"INVALID\", \"INVALID\", \"CANIN1\"\n",
+            "#define PIN_DIGIN_OFF = \"Off\", $PIN_DIGIN1\n",
+            "[Constants]\n",
+            "page = 1\n",
+            "      boost_feats_tsw     = bits,    U08,    704,      [0:5], $PIN_DIGIN_OFF, 14=\"Blend Curve(6)\", 15=\"Gear\"\n",
+        );
+        let def = crate::ini::EcuDefinition::from_str(ini).expect("parses");
+        let opts = &def.constants["boost_feats_tsw"].bit_options;
+        assert_eq!(opts[0], "Off");
+        assert_eq!(opts[13], "Digital Switched In 1");
+        assert_eq!(opts[14], "Blend Curve(6)");
+        assert_eq!(opts[15], "Gear");
+        assert_eq!(opts.len(), 17, "{opts:?}");
+    }
+
+    #[test]
+    fn positional_options_are_unchanged() {
+        // Labels that merely contain '=' are not the indexed form.
+        let c = parse_constant_line(
+            "cmp",
+            "bits, U08, 0, [0:1], \"== (equal)\", \"!= (different)\"",
+            0,
+            0,
+            None,
+        )
+        .unwrap();
+        assert_eq!(c.bit_options, vec!["== (equal)", "!= (different)"]);
     }
 }

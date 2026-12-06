@@ -15,7 +15,7 @@ use libretune_core::agent::orchestrator::{
 use libretune_core::agent::tiers::ConstantSafetyTier;
 use libretune_core::agent::tools;
 use libretune_core::autotune::AutoTuneAuthorityLimits;
-use libretune_core::llm::types::{LlmError, Message};
+use libretune_core::llm::types::Message;
 use libretune_core::llm::{LlmClient, ProviderConfig};
 use libretune_core::tune::TuneValue;
 use serde::{Deserialize, Serialize};
@@ -29,12 +29,6 @@ fn config_from_settings(s: &crate::Settings) -> ProviderConfig {
         api_key: s.ai_api_key.clone(),
         model: s.ai_model.clone(),
     }
-}
-
-/// Build an `LlmClient` from current settings.
-/// Errors surface as `Result<T, String>` per the app's convention.
-fn build_client(s: &crate::Settings) -> Result<LlmClient, LlmError> {
-    LlmClient::new(&config_from_settings(s))
 }
 
 /// A single chat message as stored in a chat history file.
@@ -231,15 +225,20 @@ pub async fn agent_status(app: tauri::AppHandle) -> Result<AgentStatus, String> 
     } else {
         s.ai_provider.clone()
     };
+    let uses_chatgpt = provider == "chatgpt";
+    let model = if uses_chatgpt {
+        &s.ai_chatgpt_model
+    } else {
+        &s.ai_model
+    };
+    let configured = !model.is_empty() && (!uses_chatgpt || super::chatgpt::connected(&app));
     Ok(AgentStatus {
         enabled: s.ai_assistant_enabled,
         risk_acknowledged: s.ai_risk_acknowledged,
-        provider: provider.clone(),
-        model: s.ai_model.clone(),
+        provider,
+        model: model.clone(),
         capability_tier: s.ai_capability_tier.clone(),
-        // Configured if both provider and model are non-empty (key is optional
-        // for local providers, so we don't require it).
-        configured: !provider.is_empty() && !s.ai_model.is_empty(),
+        configured,
     })
 }
 
@@ -539,11 +538,11 @@ impl LiveReadExecutor {
         let state = self.app.state::<AppState>();
 
         // 1. Current grid + bins via the same reader the table editors use.
-        let t = match crate::commands::table_internals::get_table_data_internal(&state, name).await
-        {
-            Ok(t) => t,
-            Err(e) => return json_err(&format!("could not read table '{name}': {e}")),
-        };
+        let t =
+            match libretune_session::table_internals::get_table_data_internal(&state, name).await {
+                Ok(t) => t,
+                Err(e) => return json_err(&format!("could not read table '{name}': {e}")),
+            };
 
         // 2. Role + dimensionality from the definition.
         let (role, is_3d) = {
@@ -952,7 +951,13 @@ pub async fn agent_send_message(
         return Err("AI assistant risk acknowledgement is missing".to_string());
     }
 
-    let client = build_client(&s).map_err(|e| e.to_string())?;
+    let client = if s.ai_provider == "chatgpt" {
+        let token = super::chatgpt::access_token(&app).await?;
+        LlmClient::chatgpt_plan(token, s.ai_chatgpt_model)
+    } else {
+        LlmClient::new(&config_from_settings(&s))
+    }
+    .map_err(|e| e.to_string())?;
     let executor = LiveReadExecutor::new(app.clone(), request.unit_prefs.clone());
 
     let history: Vec<Message> = request.history.into_iter().map(Into::into).collect();
@@ -1079,9 +1084,12 @@ async fn append_pin_conflict_warnings(app: &tauri::AppHandle, proposal: &mut Pro
         else {
             continue;
         };
-        if let Some(warning) =
-            crate::commands::pin_conflicts::pin_conflict_warning(&state, constant_name, *new_value)
-                .await
+        if let Some(warning) = libretune_session::pin_conflicts::pin_conflict_warning(
+            &state,
+            constant_name,
+            *new_value,
+        )
+        .await
         {
             match &mut pa.validation {
                 ValidationResult::Ok { warnings } => warnings.push(warning),
@@ -1242,7 +1250,7 @@ pub async fn agent_apply_proposals(
     // are still validated and user-approved).
     let mut restore_point: Option<String> = None;
     if results.iter().any(|r| r.applied) {
-        match crate::commands::restore_points::create_restore_point_internal(&state).await {
+        match libretune_session::restore_points::create_restore_point_internal(&state).await {
             Ok(rp) => restore_point = Some(rp.filename),
             Err(e) => {
                 batch_warnings.push(format!("could not create a pre-apply restore point: {e}"))
@@ -1253,7 +1261,7 @@ pub async fn agent_apply_proposals(
     for (table_name, indexes) in &table_groups {
         let outcome: Result<(), String> = async {
             let mut t =
-                crate::commands::table_internals::get_table_data_internal(&state, table_name)
+                libretune_session::table_internals::get_table_data_internal(&state, table_name)
                     .await?;
 
             // Batch drift check (before mutating): individually-bounded edits
@@ -1272,7 +1280,7 @@ pub async fn agent_apply_proposals(
                 .map(|&i| request.actions[i].clone())
                 .collect();
             libretune_core::agent::apply_table_actions_to_grid(&mut t.z_values, &actions)?;
-            crate::commands::table_internals::update_table_z_values_internal(
+            libretune_session::table_internals::update_table_z_values_internal(
                 &state, table_name, t.z_values,
             )
             .await
@@ -1347,10 +1355,10 @@ pub async fn agent_apply_proposals(
                     .await
                 {
                     Ok(()) => {
-                        match crate::commands::git::commit_project_state(&state, &message).await {
+                        match state.commit_project_state(&message).await {
                             Ok(sha) => auto_committed = Some(sha),
-                            // "no git repository" is a skip, not a failure.
-                            Err(e) if e.contains("no git repository") => {}
+                            // No repository is a skip, not a failure.
+                            Err(libretune_session::SessionError::NoGitRepository) => {}
                             Err(e) => {
                                 batch_warnings
                                     .push(format!("tune saved, but the auto-commit failed: {e}"));

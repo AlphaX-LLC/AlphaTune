@@ -16,7 +16,7 @@ export interface BuildMenuItemsDeps {
   t: TFunction;
   currentProject: CurrentProject | null;
   tuneModified: boolean;
-  status: ConnectionStatus;
+  connectionState: ConnectionStatus["state"];
   ecuType: string;
   iniCapabilities: IniCapabilities | null;
   backendMenus: BackendMenu[] | null;
@@ -48,6 +48,7 @@ export interface BuildMenuItemsDeps {
   setSettingsDialogOpen: (open: boolean) => void;
   setMathChannelsDialogOpen: (open: boolean) => void;
   setAfrDelayTestOpen: (open: boolean) => void;
+  setTpsCalibrationOpen: (open: boolean) => void;
   setBaseMapDialogOpen: (open: boolean) => void;
   setTableComparisonOpen: (open: boolean) => void;
   setTuneFileDiffOpen: (open: boolean) => void;
@@ -75,13 +76,13 @@ function quitApp(): void {
 
 export function buildMenuItems(deps: BuildMenuItemsDeps): TunerMenuItem[] {
   const {
-    t, currentProject, tuneModified, status, ecuType, iniCapabilities, backendMenus, theme,
+    t, currentProject, tuneModified, connectionState, ecuType, iniCapabilities, backendMenus, theme,
     sidebarVisible, showEcuMenus, tabs, openTarget, handleStdTarget, openHelpTopic, showToast,
     closeProject, handleCreateRestorePoint, onNewProject,
     setConnectEcuWizardOpen, setImportProjectOpen, setSaveDialogOpen, setLoadDialogOpen,
     setOnlineIniDialogOpen,
     setBurnDialogOpen, setFirmwareUpdateDialogOpen, setRestorePointsOpen, setTuneHistoryOpen, setSettingsDialogOpen,
-    setMathChannelsDialogOpen, setAfrDelayTestOpen, setBaseMapDialogOpen, setTableComparisonOpen,
+    setMathChannelsDialogOpen, setAfrDelayTestOpen, setTpsCalibrationOpen, setBaseMapDialogOpen, setTableComparisonOpen,
     setTuneFileDiffOpen, setDynoOverlayOpen, setPluginPanelOpen, agentPanelVisible, setAgentPanelVisible, setConnectionDialogOpen,
     setUserManualOpen, setUserManualSection, setAboutDialogOpen, setSidebarVisible,
     setTheme, setTabs, setTabContents, setActiveTabId,
@@ -107,7 +108,7 @@ export function buildMenuItems(deps: BuildMenuItemsDeps): TunerMenuItem[] {
         { id: "restore-points", label: t('file.restorePoints'), onClick: () => setRestorePointsOpen(true) },
         { id: "tune-history", label: t('file.tuneHistory'), onClick: () => setTuneHistoryOpen(true) },
         { id: "sep3", label: "", separator: true },
-        { id: "burn", label: t('file.burnToEcu'), onClick: () => setBurnDialogOpen(true), disabled: status.state !== "Connected" || !tuneModified },
+        { id: "burn", label: t('file.burnToEcu'), onClick: () => setBurnDialogOpen(true), disabled: connectionState !== "Connected" || !tuneModified },
         { id: "sep4", label: "", separator: true },
         { id: "exit", label: t('file.exit'), onClick: quitApp },
       ]
@@ -223,6 +224,7 @@ export function buildMenuItems(deps: BuildMenuItemsDeps): TunerMenuItem[] {
   const caps = iniCapabilities;
 
   toolItems.push({ id: "autotune", label: t('tools.autotune'), onClick: () => openTarget("autotune", "AutoTune"), disabled: !currentProject });
+  toolItems.push({ id: "slcan", label: "CAN Traffic Monitor (SLCAN)", onClick: () => openTarget("slcan", "CAN Traffic") });
   if (caps?.has_datalog_entries || caps?.has_output_channels) {
     toolItems.push({ id: "datalog", label: t('tools.dataLogging'), onClick: () => openTarget("datalog", "Data Logging"), disabled: !currentProject });
     toolItems.push({ id: "datalog-viewer", label: "Datalog Viewer…", onClick: () => openTarget("datalog-viewer", "Datalog Viewer"), disabled: !currentProject });
@@ -232,7 +234,8 @@ export function buildMenuItems(deps: BuildMenuItemsDeps): TunerMenuItem[] {
     if (toolItems.length > 0) toolItems.push({ id: "sep1", label: "", separator: true });
     toolItems.push(
       { id: "tooth-logger", label: t('tools.toothLogger'), onClick: () => openTarget("tooth-logger", "Tooth Logger"), disabled: !currentProject },
-      { id: "composite-logger", label: t('tools.compositeLogger'), onClick: () => openTarget("composite-logger", "Composite Logger"), disabled: !currentProject }
+      { id: "composite-logger", label: t('tools.compositeLogger'), onClick: () => openTarget("composite-logger", "Composite Logger"), disabled: !currentProject },
+      { id: "trigger-scope", label: t('tools.triggerScope'), onClick: () => openTarget("trigger-scope", "Trigger Oscilloscope"), disabled: !currentProject }
     );
   }
   if (caps?.supports_console) {
@@ -241,7 +244,7 @@ export function buildMenuItems(deps: BuildMenuItemsDeps): TunerMenuItem[] {
       id: "console",
       label: t('tools.ecuConsole'),
       onClick: () => openTarget("console", `Console - ${ecuType}`),
-      disabled: !currentProject || status.state !== "Connected",
+      disabled: !currentProject || connectionState !== "Connected",
     });
     if (caps.lua_script_constant) {
       toolItems.push({
@@ -272,7 +275,7 @@ export function buildMenuItems(deps: BuildMenuItemsDeps): TunerMenuItem[] {
             },
           }));
         },
-        disabled: !currentProject || status.state !== "Connected",
+        disabled: !currentProject || connectionState !== "Connected",
       });
     }
   }
@@ -284,13 +287,17 @@ export function buildMenuItems(deps: BuildMenuItemsDeps): TunerMenuItem[] {
   // Requires a live ECU as well as a project; the command reports clearly
   // if reqFuel cannot be read, so the menu only guards on the project.
   toolItems.push({ id: "afr-delay-test", label: "AFR Delay Test…", onClick: () => setAfrDelayTestOpen(true), disabled: !currentProject });
+  toolItems.push({ id: "tps-calibration", label: t('tools.tpsCalibration'), onClick: () => setTpsCalibrationOpen(true), disabled: !currentProject });
   toolItems.push({ id: "base-map", label: t('tools.generateBaseMap'), onClick: () => setBaseMapDialogOpen(true), disabled: !currentProject });
   toolItems.push({ id: "sep4", label: "", separator: true });
   toolItems.push(
     { id: "plugins", label: t('tools.plugins'), onClick: () => setPluginPanelOpen(true) },
     { id: "ai-assistant", label: t('tools.aiAssistant'), checked: agentPanelVisible, onClick: () => setAgentPanelVisible(!agentPanelVisible) },
     { id: "connection", label: t('tools.ecuConnection'), onClick: () => setConnectionDialogOpen(true) },
-    { id: "settings", label: t('file.settings'), onClick: () => setSettingsDialogOpen(true) }
+    { id: "settings", label: t('file.settings'), onClick: () => setSettingsDialogOpen(true) },
+    { id: "sep5", label: "", separator: true },
+    // Opens About, whose update section runs a check immediately on mount.
+    { id: "check-updates", label: t('tools.checkUpdates'), onClick: () => setAboutDialogOpen(true) }
   );
 
   const toolsMenu: TunerMenuItem = { id: "tools", label: t('tools.title'), items: toolItems };

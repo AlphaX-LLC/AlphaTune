@@ -29,10 +29,35 @@ LibreTune supports multiple ECU platforms, each treated as a distinct project:
 ```
 crates/
 ├── libretune-core/      # Rust library (ECU communication, INI parsing, AutoTune)
+├── libretune-session/   # App state and operations, no UI toolkit (Session, Host, Event)
 └── libretune-app/       # Tauri desktop app
     ├── src/              # React frontend
-    ├── src-tauri/        # Tauri backend glue
+    ├── src-tauri/        # Tauri shell: thin commands over libretune-session
 ```
+
+### Where code goes
+The Tauri UI is being replaced by GPUI, so logic must not live in Tauri or
+React code. It also keeps rebuilds fast: an edit rebuilds only its own crate
+and the crates above it, and the app crate is the slowest of them.
+
+- **`libretune-core`**: ECU work with no notion of an app: INI parsing,
+  protocols, tune files, AutoTune maths.
+- **`libretune-session`**: everything an app adds on top: the open project,
+  connection and tune, settings, background tasks, and events for the UI. An
+  operation is a `Session` method returning `SessionResult<T>`. It reaches the
+  UI only through the `Host` trait (app data folder, `Host::emit(Event)`), so
+  it never depends on Tauri or GPUI; CI checks that
+  (`scripts/check-session-deps.sh`).
+- **`src-tauri`**: one-line `#[tauri::command]` wrappers that call the session
+  (`Ok(state.some_operation(..).await?)`), plus `TauriHost`. Add no logic here.
+  Commands not yet moved still hold logic; move it into the session rather
+  than extend it.
+- **React**: rendering and input only. New calculations belong in Rust.
+- Test logic in its own crate (`cargo test -p libretune-session`); use
+  `Session::for_test()`, or `Session::new(RecordingHost::new())` to check the
+  events sent.
+- Split a crate only when its build is measurably slow (e.g. the session crate
+  past about 5 s). The GPUI app will be its own crate on top of the session.
 
 ## Tuning Goals
 The project aims to provide professional ECU tuning workflow and functionality while:
@@ -202,6 +227,7 @@ The project aims to provide professional ECU tuning workflow and functionality w
 cargo build -p libretune-core
 cargo test -p libretune-core
 cargo clippy -p libretune-core
+scripts/coverage.sh                    # line coverage, test code excluded (needs cargo-llvm-cov)
 ```
 
 ### Frontend (React/Tauri)
@@ -215,6 +241,21 @@ npm run test:run    # Vitest (frontend tests)
 npm run typecheck  # TypeScript checking
 ```
 
+## Firmware References & Evidence
+Changes to how ECU data is parsed, decoded or shown (INI, MSQ, datalogs,
+output channels, protocol) must be checked against the real firmware. Follow
+`.github/skills/firmware-reference/SKILL.md`:
+- `scripts/fetch-references.sh` fetches pinned Speeduino, rusEFI and FOME
+  (https://github.com/FOME-Tech/fome-fw) checkouts into the gitignored `reference/`.
+- `scripts/ini-corpus-diff.sh` shows what a parser change does to every real INI
+  (constants, output channels, gauges, tables, curves) against `origin/main`.
+- **Licensing:** LibreTune is GPL-2.0-only. rusEFI and FOME are GPL-3.0, so read
+  them for behaviour and formats only and never copy their code. Speeduino is GPL-2.0.
+- A legally installed free/registered copy of TS may be used **black-box only**,
+  within its licence (UI, debug log, plain-text files, its bundled MegaSquirt INIs
+  in place). Never decompile or decode it, and never copy its files into the repo.
+- A PR description states its corpus per ECU family, exactly as measured.
+
 ## INI File Format
 LibreTune uses standard ECU INI definition files. Structure:
 - `[MegaTune]` - Version info, signature, query command
@@ -223,11 +264,15 @@ LibreTune uses standard ECU INI definition files. Structure:
 - Dialog sections - Define settings dialogs
 
 ## Backend Command Pattern
-All Tauri commands follow:
+The work is a `Session` method; the Tauri command only forwards to it
+(`SessionError` converts to the `String` error the frontend expects):
 ```rust
 #[tauri::command]
-async fn command_name(param: Type) -> Result<ReturnType, String> {
-    // Implementation
+pub async fn command_name(
+    state: tauri::State<'_, AppState>,
+    param: Type,
+) -> Result<ReturnType, String> {
+    Ok(state.command_name(param).await?)
 }
 ```
 
@@ -445,5 +490,5 @@ language. See `CHANGELOG.md` for full per-phase details.
   - Projects: `~/Documents/LibreTuneProjects/` (or platform equivalent)
   - App Data: `~/.local/share/LibreTune/` (Linux), `~/Library/Application Support/LibreTune/` (macOS), `%APPDATA%\LibreTune\` (Windows)
   - Definitions: `<app_data_dir>/definitions/`
-- Reference ECU software files are in `TunerStudioMS/` (for understanding INI format patterns only)
+- Reference firmware checkouts live in the gitignored `reference/` (see "Firmware References & Evidence")
 - **IMPORTANT**: Always use "AutoTune" not "VE Analyze", and avoid TunerStudio trademark terminology

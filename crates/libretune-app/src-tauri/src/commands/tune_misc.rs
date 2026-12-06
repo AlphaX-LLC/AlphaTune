@@ -1,9 +1,9 @@
 //! Miscellaneous tune commands: string constant updates, tune source switching.
 
-use crate::commands::tune_apply::materialize_project_pages;
 use crate::state::AppState;
 use libretune_core::ini::DataType;
 use libretune_core::tune::TuneFile;
+use libretune_session::tune_apply::materialize_project_pages;
 use tauri::Emitter;
 
 /// Update a string-type constant
@@ -152,8 +152,8 @@ pub async fn use_project_tune(
     }
 
     let merged_pages = {
-        let def_guard = state.definition.lock().await;
-        let def = def_guard.as_ref().ok_or("Definition not loaded")?;
+        let mut def_guard = state.definition.lock().await;
+        let def = def_guard.as_mut().ok_or("Definition not loaded")?;
         materialize_project_pages(def, &project_msq, &ecu_base)
     };
 
@@ -271,11 +271,9 @@ pub async fn use_ecu_tune(
 
     *state.tune_mismatch_snapshot.lock().await = None;
 
-    crate::commands::save_tune::save_tune(
-        state.clone(),
-        Some(tune_path.to_string_lossy().to_string()),
-    )
-    .await?;
+    state
+        .save_tune(Some(tune_path.to_string_lossy().to_string()))
+        .await?;
 
     {
         let saved = state.current_tune.lock().await.clone();

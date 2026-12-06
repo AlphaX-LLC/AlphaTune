@@ -25,6 +25,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { FolderOpen, Play, Check, AlertTriangle, Info } from 'lucide-react';
 import { parseLogFile, type LogSample } from '../../utils/parseLogFile';
 import GraphLog, { type GraphSample } from './GraphLog';
+import LogExplore from './LogExplore';
 import './DatalogViewer.css';
 
 /** Channel name candidates, first match wins. Speeduino/MS naming varies. */
@@ -77,6 +78,13 @@ export interface DatalogViewerProps {
 export const DatalogViewer: React.FC<DatalogViewerProps> = ({ tableName, isConnected }) => {
   const [samples, setSamples] = useState<LogSample[]>([]);
   const [logPath, setLogPath] = useState<string | null>(null);
+  /**
+   * Where the loaded log came from, for every format. Unlike `logPath`, which
+   * is set only for `.ltlog` because the VE replay streams that format, this
+   * is always the file: the Explore tab analyses the file on disk so it sees
+   * every sample rather than the thinned copy held in memory.
+   */
+  const [sourcePath, setSourcePath] = useState<string | null>(null);
   const [sampleCount, setSampleCount] = useState(0);
   const [logName, setLogName] = useState<string>('');
   const [channels, setChannels] = useState<string[]>([]);
@@ -89,7 +97,7 @@ export const DatalogViewer: React.FC<DatalogViewerProps> = ({ tableName, isConne
   const [selected, setSelected] = useState<[number, number] | null>(null);
   // Traces first: reading the log is the common errand, and tuning a table
   // from it is the occasional one.
-  const [view, setView] = useState<'analyse' | 'traces'>('traces');
+  const [view, setView] = useState<'analyse' | 'traces' | 'explore'>('traces');
 
   // Config
   const [weighting, setWeighting] = useState('cell_proximity');
@@ -115,9 +123,11 @@ export const DatalogViewer: React.FC<DatalogViewerProps> = ({ tableName, isConne
 
   useEffect(() => {
     if (!table) return;
+    let stale = false;
     invoke<TableData>('get_table_data', { tableName: table })
-      .then(setTableData)
+      .then((d) => { if (!stale) setTableData(d); })
       .catch((e) => setError(String(e)));
+    return () => { stale = true; };
   }, [table]);
 
   const loadLog = useCallback(async () => {
@@ -155,6 +165,7 @@ export const DatalogViewer: React.FC<DatalogViewerProps> = ({ tableName, isConne
       setChannels(parsed.channels);
       setLogName(path.split(/[\\/]/).pop() || path);
       setLogPath(ext === 'ltlog' ? path : null);
+      setSourcePath(path);
       setSampleCount(count);
       setReport(null);
     } catch (e) {
@@ -304,7 +315,7 @@ export const DatalogViewer: React.FC<DatalogViewerProps> = ({ tableName, isConne
         <button className="dv-btn" onClick={loadLog}>
           <FolderOpen size={15} /> {logName || 'Open log…'}
         </button>
-        <select className="dv-select" value={table} onChange={(e) => setTable(e.target.value)}>
+        <select className="dv-select" value={table} disabled={busy} onChange={(e) => { setTable(e.target.value); setReport(null); }}>
           {tables.length === 0 && <option value="">no tables</option>}
           {tables.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
@@ -349,9 +360,25 @@ export const DatalogViewer: React.FC<DatalogViewerProps> = ({ tableName, isConne
         >
           Traces
         </button>
+        <button
+          role="tab"
+          aria-selected={view === 'explore'}
+          className={view === 'explore' ? 'on' : ''}
+          onClick={() => setView('explore')}
+        >
+          Explore
+        </button>
       </div>
 
-      {view === 'traces' ? (
+      {view === 'explore' ? (
+        sourcePath ? (
+          // Analyses the file itself, so a long log is not reduced to the
+          // thinned samples the traces are drawn from.
+          <LogExplore logPath={sourcePath} channels={channels} />
+        ) : (
+          <p className="dv-note dv-pad">Open a log to explore its channels.</p>
+        )
+      ) : view === 'traces' ? (
         samples.length ? (
           // The strip charts the Data Logging tab already uses: assignable
           // channels per pane, Q/A or the buttons to zoom, arrow keys to step

@@ -16,6 +16,7 @@ import {
   StatusItem,
   Tab,
   LoggingIndicator,
+  type PortDetail,
 } from "./components/tuner-ui";
 import { SimpleGaugeInfo } from "./components/curves/CurveEditor";
 import type { DialogDefinition as RendererDialogDef } from "./components/dialogs/DialogRenderer";
@@ -24,8 +25,10 @@ import { SignatureMismatchInfo } from "./components/dialogs/SignatureMismatchDia
 import { TuneMismatchInfo } from "./components/dialogs/TuneMismatchDialog";
 import { BaseMapResult } from "./components/dialogs/BaseMapDialog";
 import { useErrorDialog } from "./components/dialogs/ErrorDetailsDialog";
+import LoadAuditDialog from "./components/dialogs/LoadAuditDialog";
 import ErrorBoundary from "./components/common/ErrorBoundary";
 import { DialogOverlays } from "./components/DialogOverlays";
+import { checkForUpdateQuietly } from "./components/tuner-ui/dialogs/UpdateSection";
 import { useBackendEventListeners } from "./hooks/useBackendEventListeners";
 import { useRealtimeStream } from "./hooks/useRealtimeStream";
 import { useTabPopout } from "./hooks/useTabPopout";
@@ -48,6 +51,7 @@ import { useToast } from "./contexts/ToastContext";
 import { formatError } from "./utils/formatError";
 import { buildSidebarItems } from "./utils/buildSidebarItems";
 import { TabContentRouter } from "./components/TabContentRouter";
+import { useNativeMacMenu } from "./menus/useNativeMacMenu";
 import { buildMenuItems } from "./menus/buildMenuItems";
 import { buildToolbarItems } from "./menus/buildToolbarItems";
 import { openTargetImpl } from "./services/openTarget";
@@ -113,6 +117,36 @@ interface UnitsStatus {
   iniUsesCelsius: boolean;
 }
 
+/** One row of `get_serial_ports_detailed`. */
+interface SerialPortEntry {
+  name: string;
+  kind: PortDetail["kind"];
+  manufacturer?: string | null;
+  product?: string | null;
+}
+
+/**
+ * Enumerate serial ports once and split the result into the two forms the UI
+ * needs: bare names (for the preferred-port logic and every existing caller)
+ * and per-port transport metadata (for labels in the picker).
+ *
+ * If the detailed lookup is unavailable the names still come back, so port
+ * selection keeps working and only the labels are lost.
+ */
+async function fetchSerialPorts(): Promise<{ names: string[]; details: Record<string, PortDetail> }> {
+  try {
+    const entries = await invoke<SerialPortEntry[]>("get_serial_ports_detailed");
+    const details: Record<string, PortDetail> = {};
+    for (const e of entries) {
+      details[e.name] = { kind: e.kind, manufacturer: e.manufacturer, product: e.product };
+    }
+    return { names: entries.map((e) => e.name), details };
+  } catch {
+    const names = await invoke<string[]>("get_serial_ports");
+    return { names, details: {} };
+  }
+}
+
 function AppContent() {
   const { theme, setTheme } = useTheme();
   const { t } = useTranslation('menu');
@@ -123,6 +157,20 @@ function AppContent() {
   const { showLoading, hideLoading } = useLoading();
   const { showToast } = useToast();
   const { isOpen: errorDialogOpen, errorInfo, showError, hideError } = useErrorDialog();
+
+  // Startup update check: one non-blocking request, one toast if a newer
+  // signed release exists. Install happens from Help → About LibreTune.
+  useEffect(() => {
+    let active = true;
+    void checkForUpdateQuietly().then((version) => {
+      if (active && version) {
+        showToast(`LibreTune ${version} is available — Help → About LibreTune to install.`, "info", 10000);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [showToast]);
 
   // Project state
   const [currentProject, setCurrentProject] = useState<CurrentProject | null>(null);
@@ -190,6 +238,7 @@ function AppContent() {
   const [baseMapDialogOpen, setBaseMapDialogOpen] = useState(false);
   const [afrCalibrationOpen, setAfrCalibrationOpen] = useState(false);
   const [tempCalibrationOpen, setTempCalibrationOpen] = useState(false);
+  const [tpsCalibrationOpen, setTpsCalibrationOpen] = useState(false);
 
   // Connection state
   const [status, setStatus] = useState<ConnectionStatus>({
@@ -199,6 +248,8 @@ function AppContent() {
   });
   const [ecuType, setEcuType] = useState<string>("Unknown");
   const [ports, setPorts] = useState<string[]>([]);
+  /** Transport per port name, for labels in the connection picker. */
+  const [portDetails, setPortDetails] = useState<Record<string, PortDetail>>({});
   const [selectedPort, setSelectedPort] = useState("");
   const [lastSerialPort, setLastSerialPort] = useState<string | null>(null);
   const [baudRate, setBaudRate] = useState(115200);
@@ -384,7 +435,7 @@ function AppContent() {
   // const [indicatorTextFit, setIndicatorTextFit] = useState<'scale' | 'wrap'>('scale');
 
   // Tauri check
-  const [isTauri, setIsTauri] = useState(true);
+  const isTauri = Boolean((window as unknown as Record<string, unknown>).__TAURI_INTERNALS__);
 
   // Persist UI layout state to settings so it's restored on next launch.
   // Gated on uiStateRestored so the initial defaults don't overwrite saved
@@ -404,9 +455,7 @@ function AppContent() {
 
   // Check if running in Tauri
   useEffect(() => {
-    const inTauri = !!(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
-    setIsTauri(inTauri);
-    if (!inTauri) {
+    if (!isTauri) {
       console.warn("Running in browser mode. Use `npm run tauri dev` for full functionality.");
     }
     // Expose debug helper to browser console
@@ -420,7 +469,7 @@ function AppContent() {
         return e;
       }
     };
-  }, []);
+  }, [isTauri]);
 
   // Initial data fetch - initialize INI repository and check for existing project
   useEffect(() => {
@@ -544,8 +593,10 @@ function AppContent() {
         if (project.connection.baud_rate) {
           setBaudRate(project.connection.baud_rate);
         }
-        const initialPorts = await invoke<string[]>("get_serial_ports");
+        const initial = await fetchSerialPorts();
+        const initialPorts = initial.names;
         setPorts(initialPorts);
+        setPortDetails(initial.details);
         const preferred = resolvePreferredPort({
           projectPort: project.connection.port,
           lastSerialPort: settings.last_serial_port ?? null,
@@ -575,7 +626,9 @@ function AppContent() {
                "autotune": { title: "AutoTune", icon: "autotune", type: "autotune" },
                "tooth-logger": { title: "Tooth Logger", icon: "scope", type: "tooth-logger" },
                "composite-logger": { title: "Composite Logger", icon: "scope", type: "composite-logger" },
+               "trigger-scope": { title: "Trigger Oscilloscope", icon: "scope", type: "trigger-scope" },
                "och-status": { title: "Output Channel Status", icon: "dashboard", type: "och-status" },
+               "slcan": { title: "CAN Traffic", icon: "scope", type: "slcan" },
                "lua-console": { title: "Lua Console", icon: "terminal", type: "lua-console" },
                "settings": { title: "Settings", icon: "settings", type: "settings" },
              };
@@ -679,8 +732,10 @@ function AppContent() {
       }
       
       // Refresh serial ports — prefer the project's last successful port
-      const p = await invoke<string[]>("get_serial_ports");
+      const listed = await fetchSerialPorts();
+      const p = listed.names;
       setPorts(p);
+      setPortDetails(listed.details);
       const rememberedPort = project?.connection.port;
       if (rememberedPort && p.includes(rememberedPort)) {
         setSelectedPort(rememberedPort);
@@ -1128,8 +1183,10 @@ function AppContent() {
 
   async function refreshPorts(): Promise<string[]> {
     try {
-      const p = await invoke<string[]>("get_serial_ports");
+      const listed = await fetchSerialPorts();
+      const p = listed.names;
       setPorts(p);
+      setPortDetails(listed.details);
 
       if (p.length > 0) {
         const preferred = resolvePreferredPort({
@@ -1265,7 +1322,7 @@ function AppContent() {
       .then((un) => { unlisten = un; })
       .catch(() => {});
     return () => { if (unlisten) unlisten(); };
-  }, []);
+  }, [isTauri]);
 
   /** Re-fetch open table/curve tabs so they reflect the current tune */
   async function refreshOpenTabs() {
@@ -1317,8 +1374,10 @@ function AppContent() {
       setCurrentProject(project);
       setBaudRate(project.connection.baud_rate || 115200);
 
-      const portList = await invoke<string[]>("get_serial_ports");
+      const opened = await fetchSerialPorts();
+      const portList = opened.names;
       setPorts(portList);
+      setPortDetails(opened.details);
       const preferred = resolvePreferredPort({
         projectPort: project.connection.port,
         lastSerialPort,
@@ -1351,7 +1410,7 @@ function AppContent() {
     }
   }
 
-  async function closeProject() {
+  const closeProject = useCallback(async () => {
     try {
       await invoke("close_project");
       setCurrentProject(null);
@@ -1364,16 +1423,16 @@ function AppContent() {
     } catch (e) {
       showToast("Failed to close project: " + e, "error");
     }
-  }
+  }, [showToast]);
 
-  async function handleCreateRestorePoint() {
+  const handleCreateRestorePoint = useCallback(async () => {
     try {
       const result = await invoke<{ filename: string; size: number; timestamp: string }>("create_restore_point");
       showToast(`Restore point created: ${result.filename}`, "success");
     } catch (e) {
       showToast("Failed to create restore point: " + e, "error");
     }
-  }
+  }, [showToast]);
 
   async function handleDeleteProject(projectName: string) {
     try {
@@ -1568,18 +1627,20 @@ function AppContent() {
   });
 
   const menuItems: TunerMenuItem[] = useMemo(() => buildMenuItems({
-    t, currentProject, tuneModified, status, ecuType, iniCapabilities, backendMenus, theme,
+    t, currentProject, tuneModified, connectionState: status.state, ecuType, iniCapabilities, backendMenus, theme,
     sidebarVisible, showEcuMenus: showEcuMenusInMenubar, tabs, openTarget, handleStdTarget, openHelpTopic, showToast,
     closeProject, handleCreateRestorePoint,
     onNewProject: handleConnectOrNewProject,
     setConnectEcuWizardOpen, setImportProjectOpen, setSaveDialogOpen, setLoadDialogOpen,
     setOnlineIniDialogOpen,
     setBurnDialogOpen, setFirmwareUpdateDialogOpen, setRestorePointsOpen, setTuneHistoryOpen, setSettingsDialogOpen,
-    setMathChannelsDialogOpen, setAfrDelayTestOpen, setBaseMapDialogOpen, setTableComparisonOpen,
+    setMathChannelsDialogOpen, setAfrDelayTestOpen, setTpsCalibrationOpen, setBaseMapDialogOpen, setTableComparisonOpen,
     setTuneFileDiffOpen, setDynoOverlayOpen, setPluginPanelOpen, agentPanelVisible, setAgentPanelVisible, setConnectionDialogOpen,
     setUserManualOpen, setUserManualSection, setAboutDialogOpen, setSidebarVisible,
     setTheme, setTabs, setTabContents, setActiveTabId,
-  }), [backendMenus, theme, sidebarVisible, showEcuMenusInMenubar, agentPanelVisible, status.state, ecuType, iniCapabilities, openTarget, handleStdTarget, openHelpTopic, currentProject, tuneModified, showToast, t, tabs, handleConnectOrNewProject]);
+  }), [backendMenus, theme, sidebarVisible, showEcuMenusInMenubar, agentPanelVisible, status.state, ecuType, iniCapabilities, openTarget, handleStdTarget, openHelpTopic, currentProject, tuneModified, showToast, t, tabs, closeProject, handleCreateRestorePoint, setTheme, handleConnectOrNewProject]);
+  const supportsNativeMacMenu = isTauri && /Mac/.test(navigator.platform);
+  const nativeMacMenuActive = useNativeMacMenu(supportsNativeMacMenu, menuItems, showToast);
 
   // Listen for the agent pop-out window's "dock back" signal: re-show the
   // docked side panel. (Mirrors the tab:dock handling in useTabPopout.)
@@ -1750,6 +1811,7 @@ function AppContent() {
       )}
       <TunerLayout
         menuItems={menuItems}
+        hideMenuBar={nativeMacMenuActive}
         toolbarItems={toolbarItems}
         tabs={tabs}
         activeTabId={activeTabId}
@@ -1844,6 +1906,7 @@ function AppContent() {
         connectionDialogOpen={connectionDialogOpen}
         setConnectionDialogOpen={setConnectionDialogOpen}
         ports={ports}
+        portDetails={portDetails}
         selectedPort={selectedPort}
         baudRate={baudRate}
         timeoutMs={timeoutMs}
@@ -1886,6 +1949,8 @@ function AppContent() {
         setAfrCalibrationOpen={setAfrCalibrationOpen}
         tempCalibrationOpen={tempCalibrationOpen}
         setTempCalibrationOpen={setTempCalibrationOpen}
+        tpsCalibrationOpen={tpsCalibrationOpen}
+        setTpsCalibrationOpen={setTpsCalibrationOpen}
         tableComparisonOpen={tableComparisonOpen}
         setTableComparisonOpen={setTableComparisonOpen}
         tuneFileDiffOpen={tuneFileDiffOpen}
@@ -1932,6 +1997,7 @@ function AppContent() {
         pluginPanelOpen={pluginPanelOpen}
         setPluginPanelOpen={setPluginPanelOpen}
       />
+      {isTauri && <LoadAuditDialog />}
     </>
   );
 }

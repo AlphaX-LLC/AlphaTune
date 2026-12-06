@@ -7,7 +7,7 @@ use crate::{
     get_conn_lock_holder, load_settings, set_conn_lock_holder, stream_log, AppState,
     AutoTuneLoadSource, RpmState, StreamStats,
 };
-use libretune_core::autotune::VEDataPoint;
+use libretune_core::autotune::{TuneTableKind, VEDataPoint};
 use libretune_core::demo::DemoSimulator;
 use tauri::{Emitter, Manager};
 
@@ -196,7 +196,13 @@ pub(crate) async fn feed_data_logger(app_state: &AppState, data: &HashMap<String
     let values: Vec<f64> = logger
         .channels()
         .iter()
-        .map(|name| data.get(name).copied().unwrap_or(0.0))
+        // Log entries go to the UI as JSON, which cannot carry NaN/Infinity.
+        .map(|name| {
+            data.get(name)
+                .copied()
+                .filter(|v| v.is_finite())
+                .unwrap_or(0.0)
+        })
         .collect();
     logger.record(values);
 }
@@ -219,6 +225,12 @@ pub(crate) async fn feed_autotune_data(
         Some(c) => c,
         None => return,
     };
+
+    // A per-cylinder fuel trim session is corrected from its own cylinder's
+    // sensor and from the trim table's own cell. It therefore needs neither
+    // the engine's AFR channel nor a VE channel, and must not be dropped for
+    // lacking them (see the two requirement checks below).
+    let is_trim_session = matches!(config.table_kind, TuneTableKind::FuelTrim { .. });
 
     // Extract channel values (try common channel names)
     let rpm = data
@@ -308,34 +320,70 @@ pub(crate) async fn feed_autotune_data(
     // `lambda` is included alongside `lambda1` because `apply_channel_aliases`
     // publishes the canonical name; looking only for `lambda1` sent a
     // lambda-only INI to the fabricated default.
-    let Some(afr) = data
-        .get("afr")
-        .or_else(|| data.get("AFR"))
-        .or_else(|| data.get("afr1"))
-        .or_else(|| data.get("AFRValue"))
-        .or_else(|| data.get("lambda"))
-        .or_else(|| data.get("lambda1"))
-        // Shared with the target side (`resolve_target_afr`) so a lambda target
-        // table and a lambda sensor reading cannot end up on different scales.
-        .map(|v| libretune_core::autotune::normalise_to_afr(*v))
-    else {
-        missing_channel_warning("AFR");
-        return;
+    // No AFR channel means no measurement, and a sample without a measurement
+    // must be dropped rather than invented. The old fallback was 14.7, which is
+    // uniquely bad: it is a *physically valid* mixture, so it sails through the
+    // sensor-rail filter and looks like data. Against a 12.7 wide-open-throttle
+    // target that is a standing request for ~16% more fuel, derived from a
+    // reading that never happened.
+    //
+    // `lambda` is included alongside `lambda1` because `apply_channel_aliases`
+    // publishes the canonical name; looking only for `lambda1` sent a
+    // lambda-only INI to the fabricated default.
+    //
+    // For a trim session the engine AFR is not what corrects the table, so it
+    // is optional: the cylinder's own reading is substituted into the point
+    // further down, and a missing engine reading is left as NaN, which that
+    // substitution replaces before it can reach a recommendation.
+    let afr = if is_trim_session {
+        data.get("afr")
+            .or_else(|| data.get("AFR"))
+            .or_else(|| data.get("afr1"))
+            .or_else(|| data.get("AFRValue"))
+            .or_else(|| data.get("lambda"))
+            .or_else(|| data.get("lambda1"))
+            .map(|v| libretune_core::autotune::normalise_to_afr(*v))
+            .unwrap_or(f64::NAN)
+    } else {
+        let Some(afr) = data
+            .get("afr")
+            .or_else(|| data.get("AFR"))
+            .or_else(|| data.get("afr1"))
+            .or_else(|| data.get("AFRValue"))
+            .or_else(|| data.get("lambda"))
+            .or_else(|| data.get("lambda1"))
+            // Shared with the target side (`resolve_target_afr`) so a lambda target
+            // table and a lambda sensor reading cannot end up on different scales.
+            .map(|v| libretune_core::autotune::normalise_to_afr(*v))
+        else {
+            missing_channel_warning("AFR");
+            return;
+        };
+        afr
     };
 
-    // Same reasoning, sharper consequence: VE 0 proposes a zero-fuel cell, and
-    // the authority limits cannot catch it because a percentage of zero is
-    // zero. `send_autotune_recommendations` already refuses to write a zero for
-    // exactly this reason; the value should never reach it in the first place.
-    let Some(ve) = data
-        .get("ve")
-        .or_else(|| data.get("VE"))
-        .or_else(|| data.get("veValue"))
-        .or_else(|| data.get("VEtable"))
-        .copied()
-    else {
-        missing_channel_warning("VE");
-        return;
+    // Same reasoning, sharper consequence for VE: VE 0 proposes a zero-fuel
+    // cell, and the authority limits cannot catch it because a percentage of
+    // zero is zero. `send_autotune_recommendations` already refuses to write a
+    // zero for exactly this reason; the value should never reach it in the
+    // first place.
+    //
+    // A trim table's cells are corrected from their own values, so a trim
+    // session needs no VE channel; the placeholder is never used as one.
+    let ve = if is_trim_session {
+        0.0
+    } else {
+        let Some(ve) = data
+            .get("ve")
+            .or_else(|| data.get("VE"))
+            .or_else(|| data.get("veValue"))
+            .or_else(|| data.get("VEtable"))
+            .copied()
+        else {
+            missing_channel_warning("VE");
+            return;
+        };
+        ve
     };
 
     let clt = data
@@ -345,6 +393,25 @@ pub(crate) async fn feed_autotune_data(
         .or_else(|| data.get("coolantTemperature"))
         .copied()
         .unwrap_or(0.0);
+
+    // A non-finite reading is not data: NaN passes every `<`/`>` range filter
+    // and would poison `last_tps`, so drop the tick.
+    //
+    // The engine `afr` is exempt for a trim session: it may be absent there,
+    // because that session is corrected from the cylinder's own sensor, which
+    // is checked when it is substituted into the point further down.
+    let non_finite = if is_trim_session {
+        [rpm, load_value, ve, clt, tps]
+            .iter()
+            .any(|v| !v.is_finite())
+    } else {
+        [rpm, load_value, afr, ve, clt, tps]
+            .iter()
+            .any(|v| !v.is_finite())
+    };
+    if non_finite {
+        return;
+    }
 
     // `tps` was read above (before load_value) so a TPS load source can use it.
 
@@ -417,18 +484,31 @@ pub(crate) async fn feed_autotune_data(
     let settings = config.settings.clone();
     let filters = config.filters.clone();
     let authority = config.authority_limits.clone();
+    // Set only for a per-cylinder fuel trim session.
+    let afr_channel = config.afr_channel.clone();
     drop(config_guard);
 
+    // A trim session is corrected from its own cylinder's sensor, not the
+    // engine's: that is the whole point of a per-cylinder trim. If this tick
+    // carries no finite reading from that sensor there is nothing to correct
+    // from, so the primary slot gets no sample this tick. The secondary slot
+    // (always a VE table) is still fed below.
+    let primary_point = match afr_channel {
+        Some(ref channel) => match data.get(channel).copied() {
+            Some(v) if v.is_finite() => Some(VEDataPoint {
+                afr: v,
+                ..data_point.clone()
+            }),
+            _ => None,
+        },
+        None => Some(data_point.clone()),
+    };
+
     // Feed to AutoTune
-    let mut autotune_guard = app_state.autotune_state.lock().await;
-    autotune_guard.add_data_point(
-        data_point.clone(),
-        &x_bins,
-        &y_bins,
-        &settings,
-        &filters,
-        &authority,
-    );
+    if let Some(point) = primary_point {
+        let mut autotune_guard = app_state.autotune_state.lock().await;
+        autotune_guard.add_data_point(point, &x_bins, &y_bins, &settings, &filters, &authority);
+    }
 
     if let (Some(sec_x_bins), Some(sec_y_bins)) = (secondary_x_bins, secondary_y_bins) {
         let mut secondary_guard = app_state.autotune_secondary_state.lock().await;
@@ -461,12 +541,17 @@ fn stream_context_filter(
     output_channels: Option<&HashMap<String, libretune_core::ini::OutputChannel>>,
     math_channels: &[libretune_core::project::UserMathChannel],
 ) -> std::collections::HashSet<String> {
-    use crate::commands::string_context::referenced_identifiers;
+    use libretune_session::string_context::referenced_identifiers;
 
     let mut names = std::collections::HashSet::new();
     if let Some(channels) = output_channels {
         for channel in channels.values() {
-            if let Some(expression) = &channel.expression {
+            let expressions = [
+                &channel.expression,
+                &channel.scale_expr,
+                &channel.translate_expr,
+            ];
+            for expression in expressions.into_iter().flatten() {
                 names.extend(referenced_identifiers(expression));
             }
         }
@@ -475,31 +560,6 @@ fn stream_context_filter(
         names.extend(referenced_identifiers(&channel.expression));
     }
     names
-}
-
-/// Aborts any in-progress realtime streaming task. Call this from every
-/// place that overwrites `state.definition` (reconnect to a different ECU,
-/// load a different INI, toggle demo mode, open a different project).
-///
-/// The running stream's output-channel layout and endianness are cached
-/// once at task-spawn time (`cached_def_data`, below) and never re-read —
-/// continuing to stream against a changed definition would silently
-/// misparse every subsequent tick's raw bytes (wrong offsets, wrong scale,
-/// wrong byte order) instead of failing, producing gauge values that look
-/// like real sensor readings but aren't. Fail closed: stop the stream
-/// instead, mirroring `stop_recording_on_definition_change`'s handling of
-/// the same class of problem for data logging. The frontend resumes by
-/// calling `start_realtime_stream` again, which re-caches against whatever
-/// definition is current at that point.
-pub(crate) async fn stop_streaming_on_definition_change(state: &AppState) {
-    let mut task_guard = state.streaming_task.lock().await;
-    if let Some(handle) = task_guard.take() {
-        handle.abort();
-        eprintln!(
-            "[WARN] Realtime streaming stopped: ECU definition changed mid-stream. \
-             Restart streaming to resume with the new definition."
-        );
-    }
 }
 
 #[tauri::command]
@@ -598,7 +658,7 @@ pub async fn start_realtime_stream(
             cached_def_data.as_ref().map(|(ch, _)| ch.as_ref()),
             &app_state.math_channels.lock().await,
         );
-        let mut string_ctx = crate::commands::string_context::build_string_context_filtered(
+        let mut string_ctx = libretune_session::string_context::build_string_context_filtered(
             &app_state,
             Some(&context_filter),
         )
@@ -612,7 +672,7 @@ pub async fn start_realtime_stream(
         let mut numeric_ctx = {
             let def = app_state.definition.lock().await;
             let tune = app_state.current_tune.lock().await;
-            crate::commands::string_context::numeric_context_from_tune_def(
+            libretune_session::string_context::numeric_context_from_tune_def(
                 tune.as_ref(),
                 def.as_ref(),
             )
@@ -671,7 +731,7 @@ pub async fn start_realtime_stream(
                     cached_def_data.as_ref().map(|(ch, _)| ch.as_ref()),
                     &app_state.math_channels.lock().await,
                 );
-                string_ctx = crate::commands::string_context::build_string_context_filtered(
+                string_ctx = libretune_session::string_context::build_string_context_filtered(
                     &app_state,
                     Some(&context_filter),
                 )
@@ -679,7 +739,7 @@ pub async fn start_realtime_stream(
                 numeric_ctx = {
                     let def = app_state.definition.lock().await;
                     let tune = app_state.current_tune.lock().await;
-                    crate::commands::string_context::numeric_context_from_tune_def(
+                    libretune_session::string_context::numeric_context_from_tune_def(
                         tune.as_ref(),
                         def.as_ref(),
                     )
@@ -883,8 +943,16 @@ pub async fn start_realtime_stream(
                         for (name, channel) in output_channels.iter() {
                             if channel.is_computed() {
                                 computed_channels.push((name.clone(), channel.clone()));
-                            } else if let Some(val) = channel.parse(raw, *endianness) {
+                                continue;
+                            }
+                            if let Some(val) = channel.parse(raw, *endianness) {
                                 data.insert(name.clone(), val);
+                            }
+                            // An expression scale (`fuelLoad`'s
+                            // `{fuelLoadFeedBack}`) names computed channels
+                            // and tune constants: re-decode it in pass 2.
+                            if channel.has_dynamic_scale() {
+                                computed_channels.push((name.clone(), channel.clone()));
                             }
                         }
 
@@ -944,15 +1012,14 @@ pub async fn start_realtime_stream(
 
                         apply_channel_aliases(&mut data);
 
-                        // Sanitize NaN/Infinity — serde_json cannot serialize these,
-                        // which would silently break app_handle.emit().
-                        for v in data.values_mut() {
-                            if !v.is_finite() {
-                                *v = 0.0;
-                            }
-                        }
-
-                        if let Err(e) = app_handle.emit("realtime:update", &data) {
+                        // Sanitize NaN/Infinity for the emit only — serde_json cannot
+                        // serialize these. `data` stays untouched so AutoTune and the
+                        // logger never see a fabricated 0.0.
+                        let emit_data: HashMap<&String, f64> = data
+                            .iter()
+                            .map(|(k, v)| (k, if v.is_finite() { *v } else { 0.0 }))
+                            .collect();
+                        if let Err(e) = app_handle.emit("realtime:update", &emit_data) {
                             stream_log(&format!("emit FAILED (real): {}", e));
                         }
 
@@ -1080,6 +1147,16 @@ mod context_filter_tests {
             },
         );
 
+        // Speeduino's `fuelLoad` scales by `{fuelLoadFeedBack}`.
+        channels.insert(
+            "fuelLoad".to_string(),
+            OutputChannel {
+                name: "fuelLoad".to_string(),
+                scale_expr: Some("fuelLoadFeedBack".to_string()),
+                ..Default::default()
+            },
+        );
+
         let math = vec![UserMathChannel::new(
             "boost".to_string(),
             "psi".to_string(),
@@ -1088,7 +1165,7 @@ mod context_filter_tests {
 
         let filter = stream_context_filter(Some(&channels), &math);
 
-        for want in ["afr", "stoich", "MAPValue", "baroCorr"] {
+        for want in ["afr", "stoich", "fuelLoadFeedBack", "MAPValue", "baroCorr"] {
             assert!(filter.contains(want), "missed {want}");
         }
     }
@@ -1122,96 +1199,6 @@ mod dropped_sample_tests {
             "a drop while recording must be counted (D10)"
         );
         LOGGER_RECORDING.store(false, Relaxed); // leave the global clean
-    }
-}
-
-#[cfg(test)]
-mod stale_definition_guard_tests {
-    use super::*;
-    use crate::state::{RpmStateTracker, StreamStats};
-    use libretune_core::autotune::AutoTuneState;
-    use libretune_core::datalog::DataLogger;
-    use libretune_core::project::{IniRepository, OnlineIniRepository};
-    use tokio::sync::Mutex;
-
-    fn empty_state() -> AppState {
-        AppState {
-            connection: Mutex::new(None),
-            connection_transition: Mutex::new(()),
-            connection_generation: std::sync::atomic::AtomicU64::new(0),
-            definition: Mutex::new(None),
-            autotune_state: Mutex::new(AutoTuneState::new()),
-            autotune_secondary_state: Mutex::new(AutoTuneState::new()),
-            autotune_config: Mutex::new(None),
-            streaming_task: Mutex::new(None),
-            autotune_send_task: Mutex::new(None),
-            metrics_task: Mutex::new(None),
-            current_tune: Mutex::new(None),
-            current_tune_path: Mutex::new(None),
-            tune_modified: Mutex::new(false),
-            data_logger: Mutex::new(DataLogger::default()),
-            current_project: Mutex::new(None),
-            ini_repository: Mutex::new(None::<IniRepository>),
-            online_ini_repository: Mutex::new(OnlineIniRepository::new()),
-            tune_cache: Mutex::new(None),
-            tune_mismatch_snapshot: Mutex::new(None),
-            demo_mode: Mutex::new(false),
-            console_history: Mutex::new(Vec::new()),
-            rpm_state_tracker: Mutex::new(RpmStateTracker::new()),
-            wasm_plugin_manager: Mutex::new(None),
-            migration_report: Mutex::new(None),
-            evaluator: Mutex::new(None),
-            cached_output_channels: Mutex::new(None),
-            connection_factory: Mutex::new(None::<std::sync::Arc<crate::state::ConnectionFactory>>),
-            math_channels: Mutex::new(Vec::new()),
-            stream_stats: Mutex::new(StreamStats::default()),
-            agent_task: Mutex::new(None),
-            app_start_epoch: AppState::process_start_epoch(),
-            inc_table_cache: AppState::new_inc_table_cache(),
-        }
-    }
-
-    /// Regression test for the bug found 2026-08-01: a running realtime
-    /// stream's cached output-channel layout/endianness was never
-    /// invalidated when `state.definition` changed mid-session, so it kept
-    /// silently misparsing every subsequent tick against the old layout.
-    /// `stop_streaming_on_definition_change` must actually abort the task
-    /// and clear the slot, not just log a warning.
-    #[tokio::test]
-    async fn aborts_and_clears_a_running_stream_task() {
-        let state = empty_state();
-
-        let still_running = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let still_running_clone = still_running.clone();
-        let handle = tokio::spawn(async move {
-            // Simulates the real streaming loop: runs until aborted.
-            loop {
-                still_running_clone.store(true, std::sync::atomic::Ordering::SeqCst);
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-        });
-        *state.streaming_task.lock().await = Some(handle);
-
-        // Let the task actually start running before we abort it, so this
-        // test would fail if abort() were a no-op.
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        assert!(still_running.load(std::sync::atomic::Ordering::SeqCst));
-
-        stop_streaming_on_definition_change(&state).await;
-
-        assert!(
-            state.streaming_task.lock().await.is_none(),
-            "the task slot must be cleared so start_realtime_stream doesn't think a stream is still active"
-        );
-    }
-
-    #[tokio::test]
-    async fn does_nothing_when_no_stream_is_running() {
-        let state = empty_state();
-        // Must not panic when streaming_task is already None (e.g. never
-        // started, or already stopped).
-        stop_streaming_on_definition_change(&state).await;
-        assert!(state.streaming_task.lock().await.is_none());
     }
 }
 

@@ -51,6 +51,56 @@ Thank you for your interest in contributing to LibreTune! This document provides
 > "Format Check" job). Run `cargo fmt --all` to auto-format before committing.
 > The hook above does this automatically.
 
+### Platform Build Dependencies
+
+Tauri 2 needs a few system libraries depending on your OS:
+
+<details>
+<summary><strong>Linux</strong></summary>
+
+On Debian/Ubuntu:
+
+```bash
+sudo apt install -y libwebkit2gtk-4.1-dev librsvg2-dev libssl-dev \
+  build-essential curl wget file libxdo-dev libayatana-appindicator3-dev
+```
+
+On Fedora:
+
+```bash
+sudo dnf install -y webkit2gtk4.1-devel openssl-devel curl wget file \
+  libxdo-devel libappindicator-gtk3-devel librsvg2-devel "@C Development Tools and Libraries"
+```
+
+See the [Tauri prerequisites guide](https://v2.tauri.app/start/prerequisites/) for other distros.
+
+</details>
+
+<details>
+<summary><strong>Windows</strong></summary>
+
+If `link.exe` is not found, install the Visual Studio Build Tools:
+
+1. Download from [visualstudio.microsoft.com/downloads](https://visualstudio.microsoft.com/downloads/) → "Tools for Visual Studio" → "Build Tools for Visual Studio"
+2. During installation, enable **Desktop development with C++**
+3. Set the Rust toolchain: `rustup default stable-x86_64-pc-windows-msvc`
+4. Restart your terminal, then build as above
+
+</details>
+
+<details>
+<summary><strong>macOS</strong></summary>
+
+Install the Xcode command-line tools:
+
+```bash
+xcode-select --install
+```
+
+WebKit ships with macOS, so no extra system packages are required.
+
+</details>
+
 ## Project Structure
 
 ```
@@ -254,7 +304,29 @@ The build ID is displayed in the **About** dialog for bug reporting and is verif
 
 ### Release Builds
 
-For release builds, increment `version` in `tauri.conf.json` (e.g., `0.2.0`) and create a git tag matching the version.
+Push a tag `vX.Y.Z`. The release workflow stamps `X.Y.Z` into `tauri.conf.json`
+via `tauri build --config`, so the version in the repo can stay at the nightly
+placeholder; you only need to bump it when you want local builds to report it.
+
+Tagged releases also produce **signed updater artifacts** that the in-app
+updater (`Help → About LibreTune`) installs. The workflow refuses to run
+without the signing key, so a maintainer sets it up once:
+
+```bash
+# 1. Generate a key pair. Keep the private key OUT of the repo and backed up:
+#    losing it means existing installs can never be updated again.
+cd crates/libretune-app && npx tauri signer generate -w ~/.tauri/libretune.key
+```
+
+2. Paste the printed **public** key into `plugins.updater.pubkey` in
+   `crates/libretune-app/src-tauri/tauri.conf.json` and commit it.
+3. Add two repository secrets: `TAURI_SIGNING_PRIVATE_KEY` (contents of
+   `~/.tauri/libretune.key`) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (the
+   password you chose, empty if none).
+
+The upload job rebuilds `latest.json` from the emitted `.sig` files and
+verifies every signature against the committed public key before publishing,
+so a key mismatch fails the release instead of surfacing on users' machines.
 
 ## Reporting Issues
 

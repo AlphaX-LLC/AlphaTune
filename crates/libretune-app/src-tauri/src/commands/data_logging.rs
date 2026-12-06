@@ -8,73 +8,6 @@ use std::path::PathBuf;
 use crate::paths::get_app_data_dir;
 use crate::state::AppState;
 
-/// If `logger` is actively recording, stops it and returns `true`. Pulled
-/// out of `stop_recording_on_definition_change` so the actual stop/preserve
-/// behavior is unit-testable without constructing a full `AppState`.
-fn stop_if_recording(logger: &mut DataLogger) -> bool {
-    if logger.is_recording() {
-        logger.stop();
-        true
-    } else {
-        false
-    }
-}
-
-/// Stops any in-progress recording. Call this from every place that
-/// overwrites `state.definition` (reconnect to a different ECU, load a
-/// different INI, toggle demo mode, open a different project). A running
-/// recording's channel list was resolved against the OLD definition;
-/// continuing to record against a new one can silently record all-zero
-/// columns for channels that no longer exist, or worse, real values from a
-/// same-named channel with different units/scale into the same CSV column
-/// with no indication anything changed. Fail closed instead: stop the
-/// recording (preserving what was already collected) rather than let it
-/// silently keep going against data it was never validated against.
-pub(crate) async fn stop_recording_on_definition_change(state: &AppState) {
-    let mut logger = state.data_logger.lock().await;
-    if stop_if_recording(&mut logger) {
-        eprintln!(
-            "[WARN] Data logging stopped: ECU definition changed mid-recording. \
-             Existing entries are preserved; start a new recording to continue."
-        );
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn stops_an_active_recording() {
-        let mut logger = DataLogger::new(vec!["rpm".to_string()]);
-        logger.start();
-        assert!(logger.is_recording());
-
-        assert!(stop_if_recording(&mut logger));
-        assert!(!logger.is_recording());
-    }
-
-    #[test]
-    fn no_op_when_not_recording() {
-        let mut logger = DataLogger::new(vec!["rpm".to_string()]);
-        assert!(!logger.is_recording());
-
-        assert!(!stop_if_recording(&mut logger));
-        assert!(!logger.is_recording());
-    }
-
-    #[test]
-    fn preserves_already_recorded_entries() {
-        let mut logger = DataLogger::new(vec!["rpm".to_string()]);
-        logger.start();
-        logger.record(vec![1234.0]);
-        assert_eq!(logger.entry_count(), 1);
-
-        stop_if_recording(&mut logger);
-        assert_eq!(logger.entry_count(), 1);
-    }
-}
-
 #[derive(Serialize)]
 pub struct LoggingStatus {
     is_recording: bool,
@@ -363,13 +296,20 @@ pub async fn load_log_file(path: String) -> Result<LoadedLogFile, String> {
 // Tooth/composite auto-save and graph-log setup still call these names;
 // they now go through the same user-folder fence as `commands::file_io`.
 #[tauri::command]
-pub async fn read_text_file(path: String) -> Result<String, String> {
-    crate::commands::file_io::read_file_contents(path).await
+pub async fn read_text_file(
+    state: tauri::State<'_, AppState>,
+    path: String,
+) -> Result<String, String> {
+    Ok(state.read_file_contents(path).await?)
 }
 
 #[tauri::command]
-pub async fn write_text_file(path: String, contents: String) -> Result<(), String> {
-    crate::commands::file_io::write_file_contents(path, contents).await
+pub async fn write_text_file(
+    state: tauri::State<'_, AppState>,
+    path: String,
+    contents: String,
+) -> Result<(), String> {
+    Ok(state.write_file_contents(path, contents).await?)
 }
 
 // --- AI assistant read-tool support ---------------------------------------

@@ -2,12 +2,13 @@
 //!
 //! Handles the tokenization and section-by-section parsing of ECU INI definition files.
 
+use crate::load_audit::{LoadIssue, SourceLocation};
 use regex::Regex;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use super::{
-    constants::{parse_constant_line, parse_pc_variable_line},
+    constants::{parse_constant_line_with_defines, parse_pc_variable_line_with_defines},
     gauges::parse_gauge_line,
     output_channels::parse_output_channel_line,
     tables::{CurveDefinition, TableDefinition},
@@ -21,7 +22,7 @@ use super::{
         SettingGroup, SettingOption, SettingSelectorOption, Shape, ThermistorOption,
         VeAnalyzeConfig, WueAnalyzeConfig,
     },
-    EcuDefinition, IniError,
+    Constant, DataType, EcuDefinition, IniError,
 };
 
 /// Maximum depth for nested #include directives
@@ -54,6 +55,8 @@ struct IncludeContext {
     included_files: HashSet<PathBuf>,
     /// Current include depth
     depth: usize,
+    /// Name of the file being parsed, for [`SourceLocation`]s.
+    file_label: String,
     /// Symbols defined via #set directive (shared across includes)
     pub defined_symbols: HashSet<String>,
     /// Every symbol this INI actually tests in an `#if`, whether or not it was
@@ -96,19 +99,29 @@ impl IncludeContext {
             base_dir: base_path.and_then(|p| p.parent().map(|d| d.to_path_buf())),
             included_files: HashSet::new(),
             depth: 0,
+            file_label: base_path
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "<ini>".to_string()),
             defined_symbols: default_symbols(),
             tested_symbols: HashSet::new(),
         }
     }
 
-    /// Resolve an include path relative to the current file's directory
+    /// Resolve an include path: relative to the current file's directory,
+    /// then in the user's include folders ([`super::include_dirs`]).
     fn resolve_include(&self, include_path: &str) -> Option<PathBuf> {
         let include_path = include_path.trim().trim_matches('"');
         let path = Path::new(include_path);
 
         if path.is_absolute() {
             Some(path.to_path_buf())
+        } else if let Some(found) =
+            super::include_dirs::find_in_include_dirs(path, self.base_dir.as_deref())
+        {
+            Some(found)
         } else if let Some(base) = &self.base_dir {
+            // Not found anywhere: report it against the INI's own folder.
             Some(base.join(path))
         } else {
             // No base dir, try relative to current working directory
@@ -179,6 +192,9 @@ fn parse_ini_internal(content: &str, ctx: &mut IncludeContext) -> Result<EcuDefi
 
     // Preprocessor state - now shared via ctx.defined_symbols
     let mut condition_stack: Vec<bool> = Vec::new();
+    // Per `#if` level: has one of its arms already been taken? `#elif` and
+    // `#else` only open when none has, so exactly one arm of a chain runs.
+    let mut arm_taken_stack: Vec<bool> = Vec::new();
 
     // Pre-compile regex for line continuations
     let continuation_re = Regex::new(r"\\\s*$").unwrap();
@@ -187,6 +203,7 @@ fn parse_ini_internal(content: &str, ctx: &mut IncludeContext) -> Result<EcuDefi
     let mut i = 0;
 
     while i < lines.len() {
+        let start = i;
         let mut line = lines[i].to_string();
 
         // Handle line continuations
@@ -237,14 +254,36 @@ fn parse_ini_internal(content: &str, ctx: &mut IncludeContext) -> Result<EcuDefi
             ctx.tested_symbols.insert(symbol.to_string());
             tracing::debug!("preprocessor: #if {} -> {}", symbol, is_defined);
             condition_stack.push(is_defined);
+            arm_taken_stack.push(is_defined);
+            i += 1;
+            continue;
+        }
+
+        // `#elif` chains are how MegaSquirt INIs pick one arm of a project
+        // setting group (`#if NARROW_BAND_EGO / #elif LAMBDA / #else`). Read as
+        // an ordinary line it was ignored, so every arm after a taken `#if`
+        // also ran (last definition wins) and a matching `#elif` never did.
+        if let Some(stripped) = line.strip_prefix("#elif ") {
+            let symbol = stripped.trim();
+            ctx.tested_symbols.insert(symbol.to_string());
+            if let (Some(last), Some(taken)) =
+                (condition_stack.last_mut(), arm_taken_stack.last_mut())
+            {
+                *last = !*taken && ctx.defined_symbols.contains(symbol);
+                *taken |= *last;
+                tracing::debug!("preprocessor: #elif {} -> {}", symbol, *last);
+            }
             i += 1;
             continue;
         }
 
         if line == "#else" {
-            if let Some(last) = condition_stack.last_mut() {
-                tracing::debug!("preprocessor: #else (was {}, now {})", *last, !*last);
-                *last = !*last;
+            if let (Some(last), Some(taken)) =
+                (condition_stack.last_mut(), arm_taken_stack.last_mut())
+            {
+                *last = !*taken;
+                *taken = true;
+                tracing::debug!("preprocessor: #else -> {}", *last);
             }
             i += 1;
             continue;
@@ -253,6 +292,7 @@ fn parse_ini_internal(content: &str, ctx: &mut IncludeContext) -> Result<EcuDefi
         if line == "#endif" {
             tracing::debug!("preprocessor: #endif");
             condition_stack.pop();
+            arm_taken_stack.pop();
             i += 1;
             continue;
         }
@@ -294,6 +334,13 @@ fn parse_ini_internal(content: &str, ctx: &mut IncludeContext) -> Result<EcuDefi
                     // Save current base_dir and update for nested includes
                     let prev_base = ctx.base_dir.clone();
                     ctx.base_dir = resolved_path.parent().map(|p| p.to_path_buf());
+                    let prev_label = std::mem::replace(
+                        &mut ctx.file_label,
+                        resolved_path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                    );
                     ctx.included_files.insert(canonical.clone());
                     ctx.depth += 1;
 
@@ -303,6 +350,7 @@ fn parse_ini_internal(content: &str, ctx: &mut IncludeContext) -> Result<EcuDefi
 
                     // Restore context
                     ctx.base_dir = prev_base;
+                    ctx.file_label = prev_label;
                     ctx.depth -= 1;
                     // Note: we keep canonical in included_files to prevent re-inclusion
                 }
@@ -400,6 +448,7 @@ fn parse_ini_internal(content: &str, ctx: &mut IncludeContext) -> Result<EcuDefi
                     value,
                     &mut state.current_page,
                     &mut state.last_offset,
+                    source_at(ctx, &lines, start),
                 ),
                 "outputchannels" => parse_output_channel_entry(&mut definition, key, value),
                 "burstmode" => parse_burst_mode_entry(&mut definition, key, value),
@@ -410,7 +459,12 @@ fn parse_ini_internal(content: &str, ctx: &mut IncludeContext) -> Result<EcuDefi
                     value,
                     &mut state.current_setting_group,
                 ),
-                "pcvariables" => parse_pc_variable_entry(&mut definition, key, value),
+                "pcvariables" => parse_pc_variable_entry(
+                    &mut definition,
+                    key,
+                    value,
+                    source_at(ctx, &lines, start),
+                ),
                 "datalog" => parse_datalog_entry(&mut definition, key, value),
                 "defaults" => parse_defaults_entry(&mut definition, key, value),
                 "menu" => parse_menu_entry(&mut definition, key, value),
@@ -547,7 +601,51 @@ fn parse_ini_internal(content: &str, ctx: &mut IncludeContext) -> Result<EcuDefi
 
 /// Merge an included definition into the main definition
 /// Later definitions override earlier ones for matching keys
+/// Where line `index` of the file being parsed is.
+fn source_at(ctx: &IncludeContext, lines: &[&str], index: usize) -> SourceLocation {
+    SourceLocation {
+        file: ctx.file_label.clone(),
+        line: index + 1,
+        text: lines[index].trim().to_string(),
+    }
+}
+
+/// Whether a `[Constants]` / `[PcVariables]` value declares a constant
+/// (rather than a protocol setting), so failing to read it loses one.
+fn declares_constant(value: &str) -> bool {
+    let class = value
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    matches!(class.as_str(), "scalar" | "bits" | "array" | "string")
+}
+
+/// Registered TS pads a `bits` field's option list to every value its width
+/// can hold, and reports it when the field is a byte or wider (it is silent
+/// for narrower fields). LibreTune shows the values past the list as numbers.
+fn short_bits_options_issue(
+    name: &str,
+    constant: &Constant,
+    at: SourceLocation,
+) -> Option<LoadIssue> {
+    let bits = constant.bit_size?;
+    if constant.data_type != DataType::Bits || !(8..=16).contains(&bits) {
+        return None;
+    }
+    let expected = 1usize << bits;
+    let found = constant.bit_options.len();
+    (found > 0 && found < expected).then(|| {
+        LoadIssue::warning(format!(
+            "bits constant {name} has {found} options for {expected} possible values; \
+             the rest show as numbers"
+        ))
+        .at(at)
+    })
+}
+
 fn merge_definitions(target: &mut EcuDefinition, source: EcuDefinition) {
+    target.load_issues.extend(source.load_issues);
     // Merge defines (source overrides)
     target.defines.extend(source.defines);
 
@@ -865,12 +963,11 @@ fn resolve_bits_options(
         .into_iter()
         .flat_map(|v| {
             let v = v.trim().trim_matches('"').to_string();
+            // An empty label is kept: it holds its value's place in the list.
             if let Some(ref_name) = v.strip_prefix('$') {
                 defines.get(ref_name).cloned().unwrap_or_else(|| vec![v])
-            } else if !v.is_empty() {
-                vec![v]
             } else {
-                vec![]
+                vec![v]
             }
         })
         .collect()
@@ -933,6 +1030,10 @@ fn parse_megatune(def: &mut EcuDefinition, key: &str, value: &str) {
 fn parse_tunerstudio(def: &mut EcuDefinition, key: &str, value: &str) {
     tracing::debug!("parse_ts: key = {:?}, value = {:?}", key, value);
     match key.to_lowercase().as_str() {
+        // rusEFI and FOME declare it here, before `[Constants]`.
+        "ignoremissingbitoptions" => {
+            def.protocol.ignore_missing_bit_options = parse_ini_bool(value);
+        }
         "signature" => {
             def.signature = value.trim_matches('"').to_string();
         }
@@ -1040,6 +1141,7 @@ fn parse_constants_entry(
     value: &str,
     current_page: &mut u8,
     last_offset: &mut u16,
+    at: SourceLocation,
 ) {
     let key_lower = key.to_lowercase();
 
@@ -1257,9 +1359,14 @@ fn parse_constants_entry(
     // Extract help text from the key (fieldname;+help text)
     let (clean_key, help_text) = extract_help_text(key);
 
-    if let Some(mut constant) =
-        parse_constant_line(clean_key, value, *current_page, *last_offset, help_text)
-    {
+    if let Some(mut constant) = parse_constant_line_with_defines(
+        clean_key,
+        value,
+        *current_page,
+        *last_offset,
+        help_text,
+        &def.defines,
+    ) {
         // Record this constant's own offset so a following `lastOffset` field
         // resolves to it. TunerStudio's `lastOffset` keyword means "reuse the
         // previous variable's offset" -- its purpose is overlaying two scalings
@@ -1274,7 +1381,21 @@ fn parse_constants_entry(
         if !constant.bit_options.is_empty() {
             constant.bit_options = resolve_bits_options(&def.defines, constant.bit_options);
         }
+        // `ignoreMissingBitOptions = true` (every rusEFI and FOME INI) asks for
+        // exactly this report to be left out.
+        if !def.protocol.ignore_missing_bit_options {
+            if let Some(issue) = short_bits_options_issue(clean_key, &constant, at) {
+                def.load_issues.push(issue);
+            }
+        }
         def.constants.insert(clean_key.to_string(), constant);
+    } else if declares_constant(value) {
+        def.load_issues.push(
+            LoadIssue::error(format!(
+                "could not read constant {clean_key}; it is left out"
+            ))
+            .at(at),
+        );
     }
 }
 
@@ -1455,14 +1576,23 @@ fn parse_setting_group_entry(
 /// Parse [PcVariables] section entries
 /// These are PC-side variables like tsCanId, rpmwarn, etc.
 /// They are stored locally, not on the ECU.
-fn parse_pc_variable_entry(def: &mut EcuDefinition, key: &str, value: &str) {
+fn parse_pc_variable_entry(def: &mut EcuDefinition, key: &str, value: &str, at: SourceLocation) {
     // Extract help text from the key (fieldname;+help text)
     let (clean_key, help_text) = extract_help_text(key);
 
     // Parse as a full constant for UI display
-    if let Some(constant) = parse_pc_variable_line(clean_key, value, help_text) {
+    if let Some(constant) =
+        parse_pc_variable_line_with_defines(clean_key, value, help_text, &def.defines)
+    {
         // Store as a constant so dialogs can look it up
         def.constants.insert(clean_key.to_string(), constant);
+    } else if declares_constant(value) {
+        def.load_issues.push(
+            LoadIssue::error(format!(
+                "could not read PC variable {clean_key}; it is left out"
+            ))
+            .at(at),
+        );
     }
 
     // Also store byte value for command substitution (backward compatibility)
@@ -4168,11 +4298,27 @@ veAnalyzeMap = veTable1Tbl, afrTable1Tbl, afr, egoCorrection
             "1000 ; let the board settle",
             &mut page,
             &mut offset,
+            SourceLocation {
+                file: String::new(),
+                line: 1,
+                text: String::new(),
+            },
         );
         assert_eq!(def.protocol.delay_after_port_open, 1000);
 
         def.protocol.write_blocks = false;
-        parse_constants_entry(&mut def, "tsWriteBlocks", "on", &mut page, &mut offset);
+        parse_constants_entry(
+            &mut def,
+            "tsWriteBlocks",
+            "on",
+            &mut page,
+            &mut offset,
+            SourceLocation {
+                file: String::new(),
+                line: 2,
+                text: String::new(),
+            },
+        );
         assert!(
             def.protocol.write_blocks,
             "tsWriteBlocks spelling must match"
@@ -4916,6 +5062,85 @@ indicator = { (tps > tpsflood) && (rpm < crankRPM) }, "FLOOD OFF", "FLOOD CLEAR"
             def.constants.contains_key("kept"),
             "#unset inside a false #if cleared a live symbol"
         );
+    }
+
+    /// MS3's oxygen-sensor block (MS3Format0600.12U.ini, trimmed to one gauge
+    /// per arm). `egoV1Gauge` is declared in every arm with a different range,
+    /// so the arm the parser takes is visible in `hi`.
+    const MS3_EGO_GAUGES: &str = concat!(
+        "[GaugeConfigurations]\n",
+        "#if   NARROW_BAND_EGO\n",
+        "   egoV1Gauge        = egov1,    \"Exhaust Gas Oxygen 1\", \"volts\",   0,   1,    1,   1,  1,  1, 2, 2\n",
+        "#elif LAMBDA\n",
+        "   lambda1Gauge      = lambda1,       \"Lambda 1\",             \"\",      0.5,   1.5,    0.5,   0.7,    2,  1.1, 2, 2\n",
+        "   egoV1Gauge        = egov1,    \"Exhaust Gas Oxygen 1\", \"volts\",   0,   5,    5,   5,  5,  5, 2, 2\n",
+        "#else\n",
+        "   afr1Gauge         = afr1,          \"Air:Fuel Ratio 1\",     \"\",       10,  19.4,     12,    13,   15,   16, 2, 2\n",
+        "   egoV1Gauge        = egov1,    \"Exhaust Gas Oxygen 1\", \"volts\",   0,   5,    5,   5,  5,  5, 2, 2\n",
+        "#endif\n",
+    );
+
+    fn ms3_ego_gauges(symbols: &[&str]) -> EcuDefinition {
+        set_default_symbols(symbols.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let def = parse_ini(MS3_EGO_GAUGES).expect("parses");
+        set_default_symbols(Vec::<String>::new());
+        def
+    }
+
+    /// The project's "Wideband - Lambda" setting selects the `#elif` arm.
+    #[test]
+    #[serial(default_symbols)]
+    fn elif_arm_is_taken_when_its_symbol_is_set() {
+        let def = ms3_ego_gauges(&["LAMBDA"]);
+        assert!(
+            def.gauges.contains_key("lambda1Gauge"),
+            "#elif LAMBDA arm skipped"
+        );
+        assert!(
+            !def.gauges.contains_key("afr1Gauge"),
+            "#else arm taken after a live #elif"
+        );
+    }
+
+    /// Narrowband selects the `#if` arm, and only that arm.
+    #[test]
+    #[serial(default_symbols)]
+    fn arms_after_a_taken_if_are_skipped() {
+        let def = ms3_ego_gauges(&["NARROW_BAND_EGO"]);
+        assert!(
+            !def.gauges.contains_key("lambda1Gauge"),
+            "#elif arm ran after a taken #if"
+        );
+        assert_eq!(
+            def.gauges["egoV1Gauge"].hi, 1.0,
+            "a later arm overwrote the narrowband gauge"
+        );
+    }
+
+    /// The default ("WideBand - AFR") sets neither symbol and falls to `#else`.
+    #[test]
+    #[serial(default_symbols)]
+    fn else_arm_is_taken_when_no_arm_matches() {
+        let def = ms3_ego_gauges(&[]);
+        assert!(def.gauges.contains_key("afr1Gauge"));
+        assert!(!def.gauges.contains_key("lambda1Gauge"));
+    }
+
+    /// Only the first matching arm runs, even when later ones match too.
+    #[test]
+    #[serial(default_symbols)]
+    fn only_the_first_matching_arm_runs() {
+        let def = ms3_ego_gauges(&["NARROW_BAND_EGO", "LAMBDA"]);
+        assert!(!def.gauges.contains_key("lambda1Gauge"));
+        assert_eq!(def.gauges["egoV1Gauge"].hi, 1.0);
+    }
+
+    /// An `#elif` symbol is a symbol the INI asks about, like an `#if` one.
+    #[test]
+    #[serial(default_symbols)]
+    fn elif_symbols_are_recorded_as_tested() {
+        let def = ms3_ego_gauges(&[]);
+        assert!(def.tested_symbols.contains("LAMBDA"));
     }
 
     /// `settingOption` lines belong to the `settingGroup` above them.

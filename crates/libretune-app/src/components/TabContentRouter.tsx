@@ -1,3 +1,4 @@
+import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import {
   TableEditor,
@@ -7,8 +8,9 @@ import {
   type TableData as TunerTableData,
 } from "./tuner-ui";
 import TsDashboard from "./dashboards/TsDashboard";
-import { ToothLoggerView, CompositeLoggerView, OutputChannelStatus } from "./diagnostics";
+import { ToothLoggerView, CompositeLoggerView, TriggerScopeView, OutputChannelStatus } from "./diagnostics";
 import { EcuConsole } from "./console/EcuConsole";
+import { SlcanMonitor } from "./diagnostics/SlcanMonitor";
 import { LuaConsole } from "./console/LuaConsole";
 import DialogRenderer, { type DialogDefinition as RendererDialogDef } from "./dialogs/DialogRenderer";
 import CurveEditor, { type CurveData } from "./curves/CurveEditor";
@@ -103,20 +105,18 @@ export function TabContentRouter(props: TabContentRouterProps) {
       <WelcomeView
         projects={availableProjects}
         onOpenProject={(path) => openProject(path)}
-        onNewProject={() => {
-          if (ecuMode === "powerfc") {
-            setNewProjectDialogOpen(true);
-          } else {
-            setConnectEcuWizardOpen(true);
+        status={status}
+        onConnectEcu={() => setConnectEcuWizardOpen(true)}
+        onNewProject={() => setNewProjectDialogOpen(true)}
+        onBrowseProject={async () => {
+          try {
+            const path = await open({ directory: true, title: "Open LibreTune project folder" });
+            if (path) await openProject(path);
+          } catch (error) {
+            showToast("Failed to open project: " + String(error), "error");
           }
         }}
-        onImportTsProject={() => {
-          if (ecuMode === "powerfc") {
-            setNewProjectDialogOpen(true);
-          } else {
-            setImportProjectOpen(true);
-          }
-        }}
+        onImportTsProject={() => setImportProjectOpen(true)}
         onDeleteProject={handleDeleteProject}
         ecuMode={ecuMode}
       />
@@ -248,8 +248,12 @@ export function TabContentRouter(props: TabContentRouterProps) {
       return <ToothLoggerView onClose={() => handleTabClose("tooth-logger")} />;
     case "composite-logger":
       return <CompositeLoggerView onClose={() => handleTabClose("composite-logger")} />;
+    case "trigger-scope":
+      return <TriggerScopeView onClose={() => handleTabClose("trigger-scope")} />;
     case "och-status":
       return <OutputChannelStatus />;
+    case "slcan":
+      return <SlcanMonitor />;
     case "console":
       return (
         <EcuConsole

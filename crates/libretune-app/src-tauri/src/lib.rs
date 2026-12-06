@@ -5,37 +5,31 @@
 //! under `commands/`. State definitions live in `state.rs`. This file
 //! intentionally contains no business logic — only registration glue.
 
-use libretune_core::autotune::AutoTuneState;
-use libretune_core::datalog::DataLogger;
-use libretune_core::project::OnlineIniRepository;
-use tokio::sync::Mutex;
-
 mod commands;
+mod host;
 mod mcp;
 mod paths;
 mod port_editor; // used by commands/ini_dialogs.rs
 mod state;
 
-use state::{AppState, AutoTuneLoadSource, RpmState, RpmStateTracker, StreamStats};
+use state::{AppState, AutoTuneLoadSource, RpmState, StreamStats};
 
 // Re-exports for cross-module use within the crate.
-pub(crate) use commands::app_settings::{
-    get_commit_message_format, load_settings, with_settings, Settings,
-};
-pub(crate) use commands::signature_helpers::{
-    call_connection_factory_and_build_result, find_matching_inis_internal,
-};
-pub(crate) use commands::table_internals::{
-    get_table_data_internal, update_constant_array_internal, update_table_z_values_internal,
-    TableData,
-};
-pub(crate) use commands::types::{
-    ConnectResult, ConnectionSettingsResponse, ConnectionStatus, ConstantInfo, CurrentProjectInfo,
-    MatchingIniInfo, SignatureMatchType, SignatureMismatchInfo, SyncProgress, SyncResult,
-};
+pub(crate) use commands::app_settings::{load_settings, with_settings, Settings};
 pub(crate) use commands::util_helpers::{
     get_conn_lock_holder, parse_runtime_packet_mode, read_raw_value, set_conn_lock_holder,
     stream_log,
+};
+pub(crate) use libretune_session::signature::{
+    call_connection_factory_and_build_result, find_matching_inis_internal,
+};
+pub(crate) use libretune_session::table_internals::{
+    get_table_data_internal, update_constant_array_internal, update_table_z_values_internal,
+    TableData,
+};
+pub(crate) use libretune_session::types::{
+    ConnectResult, ConnectionStatus, SignatureMatchType, SignatureMismatchInfo, SyncProgress,
+    SyncResult,
 };
 
 // Tauri command imports — sorted alphabetically by module name.
@@ -117,12 +111,14 @@ use commands::ini_metadata::{
 use commands::ini_repository::{
     import_ini, init_ini_repository, list_repository_inis, remove_ini, scan_for_inis,
 };
+use commands::load_audit::get_load_audit;
 use commands::load_ini::load_ini;
 use commands::load_pages::load_all_pages;
 use commands::load_tune::load_tune;
 use commands::lua::run_lua_script;
 use commands::math_channels::{
-    delete_math_channel, get_math_channels, set_math_channel, validate_math_expression,
+    check_math_expression, delete_math_channel, get_math_channels, preview_math_expression,
+    set_math_channel, validate_math_expression,
 };
 use commands::menu::{get_menu_tree, get_searchable_index};
 use commands::metrics::stop_metrics_task;
@@ -155,11 +151,13 @@ use commands::sensor_calibration::{
     preview_afr_calibration, write_afr_calibration, write_temperature_calibration,
 };
 use commands::settings::{
-    get_settings, update_heatmap_custom_stops, update_setting, update_settings,
+    detect_ts_include_dirs, get_settings, update_heatmap_custom_stops, update_setting,
+    update_settings,
 };
+use commands::slcan::{slcan_start, slcan_status, slcan_stop};
 use commands::start_autotune::start_autotune;
 use commands::sync_ecu_data::sync_ecu_data;
-use commands::system::{get_build_info, get_serial_ports};
+use commands::system::{get_build_info, get_serial_ports, get_serial_ports_detailed};
 use commands::table_compare::compare_tables;
 use commands::table_file_io::{export_table_to_file, import_table_from_file};
 use commands::table_ops::{
@@ -167,6 +165,7 @@ use commands::table_ops::{
     scale_cells, set_cells_equal, smooth_table,
 };
 use commands::table_update::update_table_data;
+use commands::tps_calibration::{get_tps_calibration_info, write_tps_calibration};
 use commands::ts_import::{import_tunerstudio_project, preview_tunerstudio_import};
 use commands::tune_compare::{compare_tune_files, merge_from_tune};
 use commands::tune_health::{
@@ -213,44 +212,14 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .manage(AppState {
-            connection: Mutex::new(None),
-            connection_transition: Mutex::new(()),
-            connection_generation: std::sync::atomic::AtomicU64::new(0),
-            definition: Mutex::new(None),
-            autotune_state: Mutex::new(AutoTuneState::new()),
-            autotune_secondary_state: Mutex::new(AutoTuneState::new()),
-            autotune_config: Mutex::new(None),
-            streaming_task: Mutex::new(None),
-            autotune_send_task: Mutex::new(None),
-            // Background task for connection metrics emission
-            metrics_task: Mutex::new(None),
-            current_tune: Mutex::new(None),
-            current_tune_path: Mutex::new(None),
-            tune_modified: Mutex::new(false),
-            data_logger: Mutex::new(DataLogger::default()),
-            current_project: Mutex::new(None),
-            ini_repository: Mutex::new(None),
-            online_ini_repository: Mutex::new(OnlineIniRepository::new()),
-            tune_cache: Mutex::new(None),
-            tune_mismatch_snapshot: Mutex::new(None),
-            demo_mode: Mutex::new(false),
-            console_history: Mutex::new(Vec::new()),
-            rpm_state_tracker: Mutex::new(RpmStateTracker::new()),
-            wasm_plugin_manager: Mutex::new(None),
-
-            migration_report: Mutex::new(None),
-            evaluator: Mutex::new(None),
-            connection_factory: Mutex::new(None),
-            cached_output_channels: Mutex::new(None),
-            math_channels: Mutex::new(Vec::new()),
-            stream_stats: Mutex::new(StreamStats::default()),
-            agent_task: Mutex::new(None),
-            app_start_epoch: AppState::process_start_epoch(),
-            inc_table_cache: AppState::new_inc_table_cache(),
-        })
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
+            slcan_start,
+            slcan_stop,
+            slcan_status,
             get_serial_ports,
+            get_serial_ports_detailed,
             get_available_inis,
             connect_to_ecu,
             sync_ecu_data,
@@ -303,6 +272,8 @@ pub fn run() {
             set_math_channel,
             delete_math_channel,
             validate_math_expression,
+            check_math_expression,
+            preview_math_expression,
             // INI / protocol defaults
             get_protocol_defaults,
             get_protocol_capabilities,
@@ -376,6 +347,7 @@ pub fn run() {
             save_tune,
             save_tune_as,
             load_tune,
+            get_load_audit,
             get_migration_report,
             clear_migration_report,
             get_tune_ini_metadata,
@@ -390,6 +362,8 @@ pub fn run() {
             preview_afr_calibration,
             build_thermistor_curve,
             write_temperature_calibration,
+            get_tps_calibration_info,
+            write_tps_calibration,
             write_afr_calibration,
             get_firmware_flasher_info,
             get_firmware_update_guidance,
@@ -423,8 +397,10 @@ pub fn run() {
             commands::tooth_logger::stop_tooth_capture,
             commands::tooth_logger::list_diagnostic_loggers,
             commands::ini_meta::list_tunable_tables,
+            commands::ini_meta::list_trim_tables,
             commands::analyse_log::analyse_log,
             commands::analyse_log::analyse_log_file,
+            commands::log_analysis::analyse_datalog,
             compare_tables,
             reset_tune_to_defaults,
             export_tune_as_csv,
@@ -485,6 +461,11 @@ pub fn run() {
             download_ini,
             // AI assistant
             agent_status,
+            commands::chatgpt::chatgpt_status,
+            commands::chatgpt::chatgpt_sign_in,
+            commands::chatgpt::chatgpt_select_account,
+            commands::chatgpt::chatgpt_sign_out,
+            commands::chatgpt::chatgpt_models,
             agent_send_message,
             agent_apply_proposals,
             agent_stop,
@@ -497,6 +478,7 @@ pub fn run() {
             get_demo_mode,
             // Settings commands
             get_settings,
+            detect_ts_include_dirs,
             update_setting,
             update_settings,
             get_hotkey_bindings,
@@ -522,6 +504,15 @@ pub fn run() {
         ])
         .manage(mcp::server::McpServerState::default())
         .setup(|app| {
+            // Managed here rather than with `.manage()` above because the
+            // session's host needs the app handle. Commands only run once
+            // setup has returned, so none can miss it.
+            tauri::Manager::manage(
+                app,
+                AppState::new(std::sync::Arc::new(host::TauriHost::new(
+                    app.handle().clone(),
+                ))),
+            );
             // Restart the MCP server if the user left it enabled last run.
             // Spawned rather than awaited: a busy port must not block the
             // window from opening, and the failure surfaces in the Settings

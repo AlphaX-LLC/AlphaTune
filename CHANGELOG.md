@@ -13,6 +13,207 @@ relevant.
 
 ## [Unreleased]
 
+### 2026-11-30 — TunerStudio gap-closure features
+
+#### Added
+
+- **TPS calibration** (Tools → Calibrate Throttle Sensor) — captures the
+  closed- and full-throttle ADC values from the live raw TPS channel and
+  writes `tpsMin` / `tpsMax`. Names are resolved from the loaded INI, and the
+  INI's value range and a minimum span are enforced in the backend.
+- **Multi-select in the 1D curve editor** — click / Ctrl-click / Shift-click
+  and Ctrl+A select points; `=`, `>`, `<`, `*`, `/` and `s` apply set-equal,
+  nudge, scale, interpolate and smooth to the selection. Modified keys other
+  than Ctrl+A are left to their own handlers, so Ctrl+S is still Save.
+- **Math channel editor** — flags channel names the INI does not declare
+  (which otherwise read 0 at runtime), shows a live value evaluated against
+  the current ECU data, offers channel-name autocomplete, and imports /
+  exports channel sets as JSON.
+- **Trigger Oscilloscope** (Tools) — plots `csv`-kind loggers such as
+  rusEFI/FOME's `triggerScope`. `csv` covers several shapes of logger, so the
+  fields to plot are chosen per INI: status flags are never drawn, and fields
+  that decode the same bits as an already-plotted field are skipped.
+- **Composite logger picker** — Speeduino's 2nd-cam and both-cams composite
+  loggers can now be selected; the view previously always captured the first.
+- **Port labels in the connection picker** — ports the OS reports as
+  Bluetooth are labelled, with a pairing note, and USB adapters show their
+  product name. This labels ports only; it is not a Bluetooth transport.
+- **`FuelTrim` table role** — Speeduino's per-cylinder trim tables
+  (`fuelTrimTable1Tbl`…) are identified with their cylinder number, and so
+  are MegaSquirt 3's (`inj_trim{a..h}Tbl`).
+- **Per-cylinder trim AutoTune** — a trim table can now be tuned on its own.
+  The session finds the trim's cylinder and is corrected from *that
+  cylinder's* wideband rather than the engine average, which is the point of
+  a per-cylinder trim. The correction is added to the cell's current value
+  (a trim is a signed percentage, so the VE rules — multiply by
+  measured/target, ignore cells near zero — would break it), and the limits
+  come from the range the INI declares for the table.
+  - A trim whose cylinder has no sensor of its own is refused, and the
+    message names the cylinder and the channel it looked for (Speeduino
+    declares eight trims but only `afr` and `afr2`).
+  - A trim is only ever the primary table. It was accepted as the secondary
+    and then tuned as a VE table; that is now refused with a message.
+  - In the picker, trims are labelled, kept out of the secondary slot, and
+    never auto-selected. The auto-select was a real hazard: trims match
+    `/fuel/i` and sort first, so on an INI whose fuel table is not named
+    `ve*` AutoTune opened on a trim.
+- **Explore tab in the Data Log Viewer** — histogram with percentiles, an
+  X-Y scatter, and a filter over a recorded log. Reads every sample of the
+  file. Long logs are sampled for the shape, and the tab says so.
+
+#### Changed
+
+- The TPS calibration menu item's access key moved to one unused elsewhere in
+  the Tools menu, in each of the three locales.
+
+#### Fixed
+
+- The Explore tab analyses every sample of the log file rather than the
+  thinned copy the viewer plots (`UI_SAMPLE_CAP`). The VE replay still works
+  from the viewer's copy and only for `.ltlog` logs.
+
+### 2026-11-20 — Security-audit hygiene (issue #365)
+
+#### Security
+
+- **Cleaned 21 dead entries from `.cargo/audit.toml`** — the 11 stale
+  ignores reported in issue #365 (rustls-webpki/quinn-proto advisories
+  already patched in `Cargo.lock`; fxhash/unic-* crates no longer present)
+  plus 10 more found during verification: RUSTSEC-2024-0411..0420, the
+  gtk-rs GTK3 "unmaintained" advisories withdrawn upstream on 2026-08-14
+  (the file comment had mislabeled them as an "instant" cluster). Each of
+  the 5 remaining ignores (proc-macro-error, glib 0.18, quick-xml 0.38 ×2,
+  crossbeam-epoch 0.9.18) still matches a live advisory and now carries an
+  accurate reason. Verified by rehearsal: cargo-audit output is identical
+  before and after for warnings, and no previously muted advisory resurfaces.
+- **wasmtime 49.0.5 → 49.0.7** (workspace floor raised to 49.0.6) — fixes
+  RUSTSEC-2026-0566..0573 (WASI unbounded memory growth, panics/aborts,
+  GC issues) that had turned the Security Audit CI job red since 2026-11-19.
+- **libz-sys 1.1.31 → 1.1.33** (lockfile-only, via libgit2-sys) — fixes
+  RUSTSEC-2026-0544 (heap buffer overflow in zlib).
+
+### 2026-11-16 — Windows: migrate installs across the product rename
+
+#### Fixed
+
+- **Windows installs updated from ≤0.1.1 land on a split state**: the
+  `productName` rename (`libretune-app` → `LibreTune`) changed every registry
+  key and shortcut name the NSIS installer uses, so an in-app update from a
+  pre-rename install left the old entry alive — a duplicate Add/Remove item,
+  stale `libretune-app` Start-Menu/Desktop shortcuts pointing at an abandoned
+  directory, and no new `LibreTune` shortcut (the updater's `/UPDATE` mode
+  skips shortcut creation). A new NSIS post-install hook (runs in every mode,
+  including silent updates) now creates the correct shortcut and retires the
+  legacy shortcuts, registry keys, and install directory. No-op on fresh
+  installs. Ships in v0.1.2; existing 0.1.0/0.1.1 users self-heal on update.
+
+### 2026-11-16 — First stable release v0.1.0, product naming, Tools update check
+
+#### Added
+
+- Version badge in the status-bar corner (same source as the About dialog;
+  tag builds show their stamped version).
+- **Tools → Check for Updates…** opens About, whose update section runs a
+  check immediately. Localized (en/hu/pt-BR).
+
+#### Changed
+
+- `productName` is now `LibreTune` (was `libretune-app`): the Windows Start
+  Menu shortcut, installer/bundle file names, and the macOS `.app` name now
+  read LibreTune. Docs download table updated to match.
+
+#### Fixed
+
+- Release pipeline (first-ever tagged release flushed out four latent bugs):
+  Windows artifact collection (backslash `GITHUB_WORKSPACE` broke every glob —
+  nightlies had silently shipped Windows portable-EXE only), silent `one()`
+  manifest errors, jq pretty-print vs `wc -l` entry count, and missing
+  `permissions: contents: write` for release creation.
+
+### 2026-11-08 — Signed in-app updater
+
+#### Added
+
+- In-app updater: one non-blocking check after startup, a toast when a newer
+  signed release exists, and **Check for updates** / **Install and restart**
+  in Help → About LibreTune. Updates are minisign-verified against a public
+  key built into the app; an unverifiable download is refused.
+- Tagged releases now emit updater artifacts and `latest.json`; the release
+  workflow verifies every signature against the committed public key before
+  publishing, and stamps the version from the tag. Maintainer key setup is
+  documented in CONTRIBUTING.md → Release Builds.
+
+### 2026-11-02 — AutoTune Y-axis flip, trace line, mid-session table switching (issue #132 follow-ups)
+
+Second pass on the three suggestions from the issue's final field report
+(two hours of testing on a dual-table TPS/Alpha-N setup):
+
+- **Y-axis order in AutoTune** — the recommendation grid now honors the same
+  global `table_y_axis_bottom` setting as the table editors (suggestion 2:
+  "the Y-axis is missing the option to sort in ascending or descending
+  order"). Toolbar toggle (ArrowUpDown); rows flip display-only with the
+  X-axis header moving to a sticky `<tfoot>`; all cell keys (locks, heatmap,
+  current cell, CSV) stay data-space.
+- **Trace line in AutoTune** — the grid draws the same visited-cell path the
+  fuel tables do (suggestion 3): 3 px line, age-faded dots, halo on the
+  current cell. Implemented as **shared primitives** extracted from the
+  tab-view TableEditor — `useTableTrail` (append/dedupe/prune + 5 Hz fade
+  tick, with cell-identity stabilization), `useTableGridGeometry` (measured
+  thead/tfoot/tbody geometry), and `TableTrailOverlay` (the SVG) — so this
+  is not a third hand-rolled copy of the drawing code. Toggle (MapPin)
+  persists as a view preference; draws whenever live data flows; the grid's
+  axis-channel subscription now falls back to canonical `rpm`/`map` when the
+  INI declares none (parity with the editors — previously nothing
+  highlighted at all on such INIs).
+- **Mid-session table switching** — the Primary/Secondary/Load Source
+  selectors are no longer locked while a session runs (suggestion 1's
+  remaining pain: switching demanded a stop/start, and `AutoTuneState::start`
+  clears accumulated recommendations, so both tables' tuning progress was
+  silently discarded). `start_autotune` now keeps the recommendations of any
+  slot whose table **and** bins did not change (`same_slot` + prev-config
+  snapshot); stop/start still clears. A table leaving the session with unsent
+  recommendations raises a Send & Switch / Discard & Switch / Cancel dialog
+  first. `get_autotune_status` exposes the session's resolved load source so
+  the dropdown can sync after backend-side Alpha-N detection (Speeduino's
+  `algorithm` constant) on re-attach or restart. Primary changes also reset
+  the manual load-source choice so detection re-runs for the new table.
+- Tests: 10 new frontend tests (trail overlay + toggle, Y flip render +
+  persistence, re-attach re-configure, switch guard dialog) and 5 Rust tests
+  (`same_slot` cases + restart preservation through the new
+  `start_autotune_inner`, split out of the command following the
+  `stop_autotune_inner` pattern).
+- Docs: usage guide gains the trace line, Y-axis order, and mid-session
+  switching sections; manual synced.
+
+### 2026-10-30 — Nightly build fix: Tauri crate/npm version realignment + PR-time drift guard (issue #345)
+
+The Oct 24 nightly failed on all three platforms ~1s into `tauri build`:
+PR #343's package-lock regeneration ("npm audit to 0") floated the
+`@tauri-apps/*` npm packages forward inside their `^` ranges while
+`Cargo.lock` kept the older Rust crates, and the CLI's major/minor
+consistency check refused the mixed set. No PR-time CI job runs
+`tauri build`, so only the nightly caught it.
+
+#### Fixed
+
+- Realigned `Cargo.lock` with `package-lock.json` so all crate/npm pairs
+  share a major.minor release: `tauri` 2.10.2 → 2.12.4 (wry 0.57, tao 0.37),
+  `tauri-plugin-dialog` 2.6.0 → 2.8.3, `tauri-plugin-opener` 2.5.3 → 2.7.2
+  (`tauri-plugin-fs` floated to 2.7.1 as a resolution side effect; it has no
+  npm counterpart so it is not part of the check). Verified:
+  `cargo check/clippy --workspace` clean, `cargo test --workspace` green,
+  `tauri build` passes the version gate and compiles, `cargo audit`
+  unchanged versus main (the 8 current advisories pre-date this change).
+
+#### Added
+
+- `npm run check:tauri-sync` (`scripts/check-tauri-version-sync.mjs`):
+  compares the `tauri*` crate versions in `Cargo.lock` against the
+  `@tauri-apps/*` package versions in `package-lock.json` and fails with
+  re-alignment instructions on any major.minor drift. Wired into the CI
+  `frontend` job and the nightly gate so this class of breakage is caught
+  at PR time instead of the next nightly.
+
 ### 2026-10-22 — INI fidelity pass: displayOnlyField, power-cycle badges, dialog help links, 3D/curve metadata
 
 A coverage audit against the 687-file reference corpus (speeduino, rusEFI,
