@@ -155,6 +155,32 @@ pub async fn assert_resize_allowed(state: &Session) -> Result<(), String> {
     Ok(())
 }
 
+/// Extract a user-facing guidance message when `signature` belongs to an
+/// alphaGhost ECU (`alphaGhost.<branch>.<YYYY>.<MM>.<DD>.<env>.<hash>`).
+///
+/// Online INI repositories only host upstream Speeduino / rusEFI / epicEFI /
+/// FOME definitions, so searching them for an alphaGhost build would always
+/// fail or suggest an incompatible upstream Speeduino INI. Returns `Some`
+/// naming `reference/generated/speeduino_<env>.ini` for `EcuType::AlphaGhost`
+/// signatures, and `None` otherwise.
+pub fn alphaghost_online_ini_notice(signature: Option<&str>) -> Option<String> {
+    let sig = signature?.trim();
+    if libretune_core::ini::EcuType::detect(sig, None) != libretune_core::ini::EcuType::AlphaGhost
+    {
+        return None;
+    }
+    let env = libretune_core::protocol::alphaghost::profile_for_signature(sig)
+        .and_then(|p| p.envs.first().copied())
+        .or_else(|| {
+            let parts: Vec<&str> = sig.split('.').collect();
+            (parts.len() == 7 && !parts[5].is_empty()).then_some(parts[5])
+        })
+        .unwrap_or("<env>");
+    Some(format!(
+        "alphaGhost INIs are built locally per firmware target and are not hosted in the online Speeduino/rusEFI/FOME repositories. Import reference/generated/speeduino_{env}.ini from your alphaGhost build."
+    ))
+}
+
 /// Build a shallow SignatureMismatchInfo (without resolving matching INIs) for testing
 #[allow(dead_code)]
 pub fn build_shallow_mismatch_info(
@@ -565,5 +591,32 @@ signature = "Speeduino 2023-04"
             .err()
             .expect("err expected");
         assert!(err.contains("Factory-based connect failed"));
+    }
+
+    #[test]
+    fn alphaghost_online_ini_notice_skips_for_upstream_and_names_generated_ini() {
+        assert_eq!(alphaghost_online_ini_notice(None), None);
+        assert_eq!(
+            alphaghost_online_ini_notice(Some("speeduino 202501")),
+            None
+        );
+
+        let sh = alphaghost_online_ini_notice(Some(
+            "alphaGhost.gamma.2026.12.06.sh7055.2930920473",
+        ))
+        .expect("should return notice for alphaGhost");
+        assert!(
+            sh.contains("reference/generated/speeduino_sh7055.ini"),
+            "unexpected message: {sh}"
+        );
+
+        let h8 = alphaghost_online_ini_notice(Some(
+            "alphaGhost.alpha.2026.12.06.mitsu_h8539.12345",
+        ))
+        .expect("should return notice for alphaGhost H8");
+        assert!(
+            h8.contains("reference/generated/speeduino_mitsu_h8539.ini"),
+            "unexpected message: {h8}"
+        );
     }
 }

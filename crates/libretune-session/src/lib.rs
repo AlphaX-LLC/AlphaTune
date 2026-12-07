@@ -7,6 +7,7 @@
 //! something changed. The Tauri app is a thin shell over it, and the planned
 //! GPUI app will be another. The shell implements [`Host`].
 
+pub mod alphaghost;
 pub mod available_inis;
 pub mod base_map;
 pub mod cache_read;

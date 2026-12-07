@@ -30,6 +30,38 @@ pub enum Event {
     SignatureMismatch(SignatureMismatchInfo),
     /// A loaded tune was saved with a different INI layout; what changed.
     MigrationNeeded(MigrationReport),
+    /// Connected alphaGhost ECU is password-locked (`~K 0x01`).
+    AlphaGhostAuthRequired {
+        target: String,
+        proto_ver: u8,
+        attempts_left: u8,
+    },
+    /// Password attempt failed during alphaGhost login.
+    AlphaGhostAuthFailed {
+        attempts_left: u8,
+        warning: Option<String>,
+    },
+    /// ECU locked out after 3 failed password attempts (`0x92`).
+    AlphaGhostAuthLockedOut,
+    /// ECU has no password protection (`0x83`) on a target where `allow_unprotected` is false.
+    AlphaGhostAuthUnprotectedPrompt { target: String },
+    /// Logged in using the default `"alphax"` password.
+    AlphaGhostDefaultPasswordInUse,
+    /// Link supervisor detected an outage and is reconnecting / re-authenticating.
+    AlphaGhostReconnecting,
+    /// ECU RAM CRC differed from local tune after recovery (e.g. ECU power-cycled).
+    AlphaGhostTuneReverted { ecu_crc: u32, local_crc: u32 },
+    /// Current tune storage persistence status (`ram_only` vs saved to ECU storage).
+    AlphaGhostTuneStorageState {
+        ram_only: bool,
+        status_text: String,
+    },
+    /// Progress update during `save_alphaghost_tune`.
+    AlphaGhostSaveTuneProgress {
+        stage: String,
+        percent: u8,
+        message: String,
+    },
 }
 
 /// Where a newly loaded tune came from (the `tune:loaded` payload).
@@ -87,6 +119,15 @@ impl Event {
             Event::IniResyncRequired => "ini:changed",
             Event::SignatureMismatch(_) => "signature:mismatch",
             Event::MigrationNeeded(_) => "tune:migration_needed",
+            Event::AlphaGhostAuthRequired { .. } => "alphaghost:auth_required",
+            Event::AlphaGhostAuthFailed { .. } => "alphaghost:auth_failed",
+            Event::AlphaGhostAuthLockedOut => "alphaghost:auth_locked_out",
+            Event::AlphaGhostAuthUnprotectedPrompt { .. } => "alphaghost:auth_unprotected_prompt",
+            Event::AlphaGhostDefaultPasswordInUse => "alphaghost:default_password_in_use",
+            Event::AlphaGhostReconnecting => "alphaghost:reconnecting",
+            Event::AlphaGhostTuneReverted { .. } => "alphaghost:tune_reverted",
+            Event::AlphaGhostTuneStorageState { .. } => "alphaghost:tune_storage_state",
+            Event::AlphaGhostSaveTuneProgress { .. } => "alphaghost:save_tune_progress",
         }
     }
 
@@ -100,6 +141,51 @@ impl Event {
             Event::IniResyncRequired => Value::from("resync_required"),
             Event::SignatureMismatch(info) => to_value(info),
             Event::MigrationNeeded(report) => to_value(report),
+            Event::AlphaGhostAuthRequired {
+                target,
+                proto_ver,
+                attempts_left,
+            } => serde_json::json!({
+                "target": target,
+                "proto_ver": proto_ver,
+                "attempts_left": attempts_left,
+            }),
+            Event::AlphaGhostAuthFailed {
+                attempts_left,
+                warning,
+            } => serde_json::json!({
+                "attempts_left": attempts_left,
+                "warning": warning,
+            }),
+            Event::AlphaGhostAuthLockedOut => Value::Null,
+            Event::AlphaGhostAuthUnprotectedPrompt { target } => {
+                serde_json::json!({ "target": target })
+            }
+            Event::AlphaGhostDefaultPasswordInUse => Value::Null,
+            Event::AlphaGhostReconnecting => Value::Null,
+            Event::AlphaGhostTuneReverted {
+                ecu_crc,
+                local_crc,
+            } => serde_json::json!({
+                "ecu_crc": ecu_crc,
+                "local_crc": local_crc,
+            }),
+            Event::AlphaGhostTuneStorageState {
+                ram_only,
+                status_text,
+            } => serde_json::json!({
+                "ram_only": ram_only,
+                "status_text": status_text,
+            }),
+            Event::AlphaGhostSaveTuneProgress {
+                stage,
+                percent,
+                message,
+            } => serde_json::json!({
+                "stage": stage,
+                "percent": percent,
+                "message": message,
+            }),
         }
     }
 }
@@ -197,6 +283,70 @@ mod tests {
                     ..Default::default()
                 })
                 .unwrap(),
+            ),
+            (
+                Event::AlphaGhostAuthRequired {
+                    target: "sh7055".into(),
+                    proto_ver: 1,
+                    attempts_left: 3,
+                },
+                "alphaghost:auth_required",
+                json!({ "target": "sh7055", "proto_ver": 1, "attempts_left": 3 }),
+            ),
+            (
+                Event::AlphaGhostAuthFailed {
+                    attempts_left: 1,
+                    warning: Some("One try left before lockout".into()),
+                },
+                "alphaghost:auth_failed",
+                json!({ "attempts_left": 1, "warning": "One try left before lockout" }),
+            ),
+            (
+                Event::AlphaGhostAuthLockedOut,
+                "alphaghost:auth_locked_out",
+                json!(null),
+            ),
+            (
+                Event::AlphaGhostAuthUnprotectedPrompt {
+                    target: "sh7055".into(),
+                },
+                "alphaghost:auth_unprotected_prompt",
+                json!({ "target": "sh7055" }),
+            ),
+            (
+                Event::AlphaGhostDefaultPasswordInUse,
+                "alphaghost:default_password_in_use",
+                json!(null),
+            ),
+            (
+                Event::AlphaGhostReconnecting,
+                "alphaghost:reconnecting",
+                json!(null),
+            ),
+            (
+                Event::AlphaGhostTuneReverted {
+                    ecu_crc: 0x11223344,
+                    local_crc: 0xAABBCCDD,
+                },
+                "alphaghost:tune_reverted",
+                json!({ "ecu_crc": 0x11223344u32, "local_crc": 0xAABBCCDDu32 }),
+            ),
+            (
+                Event::AlphaGhostTuneStorageState {
+                    ram_only: true,
+                    status_text: "In ECU RAM — not saved to ECU storage".into(),
+                },
+                "alphaghost:tune_storage_state",
+                json!({ "ram_only": true, "status_text": "In ECU RAM — not saved to ECU storage" }),
+            ),
+            (
+                Event::AlphaGhostSaveTuneProgress {
+                    stage: "flash".into(),
+                    percent: 50,
+                    message: "Writing...".into(),
+                },
+                "alphaghost:save_tune_progress",
+                json!({ "stage": "flash", "percent": 50, "message": "Writing..." }),
             ),
         ];
         for (event, name, payload) in cases {

@@ -204,6 +204,18 @@ pub struct Settings {
     /// Loopback port for the MCP server.
     #[serde(default = "default_mcp_port")]
     pub mcp_port: u16,
+
+    // --- alphaGhost native K-line transport ---
+    /// Master release gate for native K-line transport (OpenPort 2.0 / KKL).
+    /// Off by default per Plan 08; TCP bridge and simulated links remain available.
+    #[serde(default = "default_false")]
+    pub alphaghost_native_enabled: bool,
+    /// Optional path override for the clean-room SH7055 boot kernel binary.
+    #[serde(default)]
+    pub alphaghost_sh7055_kernel_path: Option<String>,
+    /// Optional path override for the clean-room H8/539F RAM loader binary.
+    #[serde(default)]
+    pub alphaghost_h8_loader_path: Option<String>,
 }
 
 /// Default MCP port. Same 8765 OpenTune used, so a client config ported over
@@ -438,6 +450,9 @@ fn default_settings() -> Settings {
         ai_capability_tier: default_ai_capability(),
         mcp_enabled: false,
         mcp_port: default_mcp_port(),
+        alphaghost_native_enabled: false,
+        alphaghost_sh7055_kernel_path: None,
+        alphaghost_h8_loader_path: None,
     }
 }
 

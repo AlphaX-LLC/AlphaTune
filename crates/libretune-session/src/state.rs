@@ -297,6 +297,8 @@ pub struct Session {
     pub app_start_epoch: f64,
     /// Cached `.inc` table files for INI `table()` expressions.
     pub inc_table_cache: Arc<std::sync::Mutex<IncTableCache>>,
+    /// alphaGhost native/TCP K-line link, auth, and supervisor state.
+    pub alphaghost: Mutex<crate::alphaghost::AlphaGhostSessionState>,
 }
 
 #[cfg(test)]
@@ -426,6 +428,7 @@ impl Session {
             agent_task: Mutex::new(None),
             app_start_epoch: Self::process_start_epoch(),
             inc_table_cache: Self::new_inc_table_cache(),
+            alphaghost: Mutex::new(crate::alphaghost::AlphaGhostSessionState::default()),
         }
     }
 
