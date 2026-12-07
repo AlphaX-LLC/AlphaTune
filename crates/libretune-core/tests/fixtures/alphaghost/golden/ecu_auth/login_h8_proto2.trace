@@ -1,0 +1,6 @@
+{"type": "meta", "tool": "ecu_auth", "case": "login_h8_proto2"}
+{"type": "tx", "hex": "00037e4b01c5a43a10"}
+{"type": "rx", "hex": "000f000200a1a2a3a4a5a6a7a81122334453f6e6f6"}
+{"type": "tx", "hex": "000b7e4b0247f5fb69db6b06c7979bd468"}
+{"type": "rx", "hex": "000100d202ef8d"}
+{"type": "result", "value": "unlocked"}

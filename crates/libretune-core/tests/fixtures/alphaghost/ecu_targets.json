@@ -1,0 +1,169 @@
+[
+  {
+    "aliases": [],
+    "bridge": null,
+    "caps": {
+      "bridge": "Ford Spanish Oak uses HS-CAN, not the K-line bridge.",
+      "compare": null,
+      "io_in": "Ford Spanish Oak uses HS-CAN, not the K-line bridge.",
+      "io_out": "Ford Spanish Oak uses HS-CAN, not the K-line bridge.",
+      "password": "Ford Spanish Oak uses HS-CAN, not the K-line bridge.",
+      "probe": null,
+      "read": null,
+      "stepper_test": "Ford Spanish Oak uses HS-CAN, not the K-line bridge.",
+      "tune_save": "Ford Spanish Oak uses HS-CAN, not the K-line bridge.",
+      "write": "Ford Spanish Oak is read-only (writing is not supported)."
+    },
+    "envs": [],
+    "key": "ford_spanish_oak",
+    "label": "Ford Spanish Oak \u2014 2006 E-250 PCM (1 MB, HS-CAN)"
+  },
+  {
+    "aliases": [
+      "h8539",
+      "Mitsubishi H8/539F"
+    ],
+    "bridge": {
+      "boot_baud": 9600,
+      "default_baud": 62500,
+      "max_frame": 64,
+      "max_realtime_hz": 10.0,
+      "preferred_baud": 62500,
+      "switchable_bauds": [
+        62500,
+        125000,
+        38400,
+        9600
+      ],
+      "tune_save_via": "loader"
+    },
+    "caps": {
+      "bridge": null,
+      "compare": null,
+      "io_in": null,
+      "io_out": null,
+      "password": null,
+      "probe": null,
+      "read": null,
+      "stepper_test": "Stepper test not implemented in H8/539F firmware (no 'z' 0x05); use the Idle Stepper presets",
+      "tune_save": null,
+      "write": null
+    },
+    "envs": [
+      "mitsu_h8539"
+    ],
+    "key": "mitsu_h8539",
+    "label": "H8/539F \u2014 MH7202F DSM/RVR (128 KB)"
+  },
+  {
+    "aliases": [],
+    "bridge": {
+      "boot_baud": 62500,
+      "default_baud": 62500,
+      "max_frame": 256,
+      "preferred_baud": 125000,
+      "switchable_bauds": [
+        62500,
+        125000,
+        38400,
+        9600
+      ],
+      "tune_save_via": "kernel"
+    },
+    "caps": {
+      "bridge": null,
+      "compare": null,
+      "io_in": null,
+      "io_out": null,
+      "password": null,
+      "probe": null,
+      "read": null,
+      "stepper_test": null,
+      "tune_save": null,
+      "write": null
+    },
+    "envs": [
+      "sh7052",
+      "sh7052_bringup"
+    ],
+    "key": "sh7052",
+    "label": "SH7052 \u2014 MH8206F Evo VII/VIII (256 KB)"
+  },
+  {
+    "aliases": [
+      "Mitsubishi SH705x",
+      "sh705x"
+    ],
+    "bridge": {
+      "boot_baud": 62500,
+      "default_baud": 62500,
+      "max_frame": 256,
+      "preferred_baud": 125000,
+      "switchable_bauds": [
+        62500,
+        125000,
+        38400,
+        9600
+      ],
+      "tune_save_via": "kernel"
+    },
+    "caps": {
+      "bridge": null,
+      "compare": null,
+      "io_in": null,
+      "io_out": null,
+      "password": null,
+      "probe": null,
+      "read": null,
+      "stepper_test": null,
+      "tune_save": null,
+      "write": null
+    },
+    "envs": [
+      "sh7055",
+      "sh7055_bringup"
+    ],
+    "key": "sh7055",
+    "label": "SH7055 \u2014 MH8305F Mirage/Lancer, MH8306F Evo IX (512 KB)"
+  },
+  {
+    "aliases": [
+      "Hyundai SIMK41 (C167)",
+      "c167_simk41"
+    ],
+    "bridge": {
+      "allow_unprotected": true,
+      "boot_baud": 10417,
+      "default_baud": 10417,
+      "fast_baud_threshold": 38462,
+      "max_frame": 517,
+      "start_baud": 10417,
+      "switchable_bauds": [
+        10417,
+        38462,
+        62500,
+        125000
+      ],
+      "tune_save_via": null,
+      "turnaround_ms": 10,
+      "turnaround_ms_fast": 3
+    },
+    "caps": {
+      "bridge": null,
+      "compare": "SIMK41 images are read with the C167 boot loader (tools/c167_image), not the SH705x boot kernel.",
+      "io_in": null,
+      "io_out": "Output test not implemented in SIMK41 firmware",
+      "password": "The SIMK41 firmware does not implement ECU passwords yet.",
+      "probe": "SIMK41 images are read with the C167 boot loader (tools/c167_image), not the SH705x boot kernel.",
+      "read": "SIMK41 images are read with the C167 boot loader (tools/c167_image), not the SH705x boot kernel.",
+      "stepper_test": "Output test not implemented in SIMK41 firmware",
+      "tune_save": "the SIMK41 firmware stores its own tune",
+      "write": "SIMK41 images are written with the C167 boot loader (tools/c167_image), not the SH705x boot kernel."
+    },
+    "envs": [
+      "c167_simk41"
+    ],
+    "key": "simk41",
+    "label": "Hyundai SIMK41 (C167)"
+  }
+]

@@ -1,0 +1,7 @@
+{"type": "meta", "tool": "openport2", "case": "frame_parse"}
+{"type": "rx", "hex": "6174692054616374726978204f70656e506f727420322e300d0a"}
+{"type": "rx", "hex": "61726f20310d0a"}
+{"type": "rx", "hex": "6172350a00000007e80250010000"}
+{"type": "rx", "hex": "617233050000015300"}
+{"type": "rx", "hex": "6172762031362031323334300d0a"}
+{"type": "result", "value": {"replies": ["aro 1", "arv 16 12340"], "messages": [{"channel": 5, "kind": 0, "data": "0250010000", "ts": 2024}, {"channel": 3, "kind": 0, "data": "00015300", "ts": null}]}}

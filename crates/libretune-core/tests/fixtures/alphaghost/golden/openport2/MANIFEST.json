@@ -1,0 +1,12 @@
+{
+  "source_repo": "alphaGhost",
+  "source_commit": "130cd188397de530254893f35dcfaa97986daa58",
+  "files": [
+    {
+      "source_path": "console_plugin/adapter-openport/src/test/resources/golden/openport2/frame_parse.trace",
+      "dest_path": "crates/libretune-core/tests/fixtures/alphaghost/golden/openport2/frame_parse.trace",
+      "sha256": "e4c6c76a9b360768b725682a087404b73d22da2e342ddfc26874361e7d94f942",
+      "size_bytes": 533
+    }
+  ]
+}

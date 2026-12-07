@@ -1,0 +1,4 @@
+{"type": "meta", "tool": "ecu_auth", "case": "login_locked_out"}
+{"type": "tx", "hex": "00037e4b01c5a43a10"}
+{"type": "rx", "hex": "000192cc031de5"}
+{"type": "error", "class": "LockedOut", "message": "Locked out: 3 failed attempts, power-cycle the ECU"}

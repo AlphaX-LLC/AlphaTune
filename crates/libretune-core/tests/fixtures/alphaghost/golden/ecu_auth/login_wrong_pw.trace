@@ -1,0 +1,6 @@
+{"type": "meta", "tool": "ecu_auth", "case": "login_wrong_pw"}
+{"type": "tx", "hex": "00037e4b01c5a43a10"}
+{"type": "rx", "hex": "000f000100a1a2a3a4a5a6a7a8112233442f97c32d"}
+{"type": "tx", "hex": "000b7e4b02d13dcc359836006898ecfee2"}
+{"type": "rx", "hex": "000191550a4c5f"}
+{"type": "error", "class": "WrongPassword", "message": "Wrong password"}

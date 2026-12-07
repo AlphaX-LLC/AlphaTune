@@ -1,0 +1,2 @@
+{"type": "meta", "tool": "mitsu_boot", "case": "vpp_refused"}
+{"type": "error", "class": "VppRefused", "message": "sh7055: refusing 19000 mV (maximum 18000 mV)"}

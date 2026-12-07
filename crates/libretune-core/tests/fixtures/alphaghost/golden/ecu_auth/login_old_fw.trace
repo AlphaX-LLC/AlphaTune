@@ -1,0 +1,4 @@
+{"type": "meta", "tool": "ecu_auth", "case": "login_old_fw"}
+{"type": "tx", "hex": "00037e4b01c5a43a10"}
+{"type": "rx", "hex": "000183a6b33d17"}
+{"type": "error", "class": "OldFirmware", "message": "Old firmware without password protection"}

@@ -1,0 +1,96 @@
+{
+  "source_repo": "alphaGhost",
+  "source_commit": "130cd188397de530254893f35dcfaa97986daa58",
+  "files": [
+    {
+      "source_path": "tools/ecu_targets.py --dump-json",
+      "dest_path": "crates/libretune-core/tests/fixtures/alphaghost/ecu_targets.json",
+      "sha256": "7f21aa324509860e922da17947e4347f6d7fe114e0fc304d23d0bae33af2c603",
+      "size_bytes": 4381
+    },
+    {
+      "source_path": "console_plugin/adapter-openport/src/test/resources/golden/openport2/frame_parse.trace",
+      "dest_path": "crates/libretune-core/tests/fixtures/alphaghost/golden/openport2/frame_parse.trace",
+      "sha256": "e4c6c76a9b360768b725682a087404b73d22da2e342ddfc26874361e7d94f942",
+      "size_bytes": 533
+    },
+    {
+      "source_path": "console_plugin/core/src/test/resources/golden/ecu_auth/login_ok.trace",
+      "dest_path": "crates/libretune-core/tests/fixtures/alphaghost/golden/ecu_auth/login_ok.trace",
+      "sha256": "76bb0765869ef73c82a8da032be116fb0b8aa8c9a33ced055ab4e699097ff973",
+      "size_bytes": 309
+    },
+    {
+      "source_path": "console_plugin/core/src/test/resources/golden/ecu_auth/login_wrong_pw.trace",
+      "dest_path": "crates/libretune-core/tests/fixtures/alphaghost/golden/ecu_auth/login_wrong_pw.trace",
+      "sha256": "b9943353fda4cfa1c00e0b042c5dbef053773b729513fc33c462c724769702a0",
+      "size_bytes": 348
+    },
+    {
+      "source_path": "console_plugin/core/src/test/resources/golden/ecu_auth/login_locked_out.trace",
+      "dest_path": "crates/libretune-core/tests/fixtures/alphaghost/golden/ecu_auth/login_locked_out.trace",
+      "sha256": "bf09715559f4f6bb872ea6351f7d293292b6c1fbedc0d06d6475ec46ab291f02",
+      "size_bytes": 254
+    },
+    {
+      "source_path": "console_plugin/core/src/test/resources/golden/ecu_auth/login_old_fw.trace",
+      "dest_path": "crates/libretune-core/tests/fixtures/alphaghost/golden/ecu_auth/login_old_fw.trace",
+      "sha256": "bbd5b4c8d1b3196f85d35795d3971dfd40c0e784139545a3f5423438285ee14a",
+      "size_bytes": 242
+    },
+    {
+      "source_path": "console_plugin/core/src/test/resources/golden/ecu_auth/login_h8_proto2.trace",
+      "dest_path": "crates/libretune-core/tests/fixtures/alphaghost/golden/ecu_auth/login_h8_proto2.trace",
+      "sha256": "e4af674dab20c6808fd6193f2cb7a72dab66758e372e6d3e9997829e3d120afd",
+      "size_bytes": 316
+    },
+    {
+      "source_path": "console_plugin/target-mitsu-sh705x/src/test/resources/golden/mitsu_boot/write_tune_slot.trace",
+      "dest_path": "crates/libretune-core/tests/fixtures/alphaghost/golden/mitsu_boot/write_tune_slot.trace",
+      "sha256": "025112d9fb8a5b55b19bf05a6775c3f7b5d301b21bf7346bc1ba276badc50baa",
+      "size_bytes": 18643
+    },
+    {
+      "source_path": "console_plugin/target-mitsu-sh705x/src/test/resources/golden/mitsu_boot/vpp_refused.trace",
+      "dest_path": "crates/libretune-core/tests/fixtures/alphaghost/golden/mitsu_boot/vpp_refused.trace",
+      "sha256": "dc75d11e500b301314adab9f9b52002b65bee0d0c91c7838f458e1a568bb2bcd",
+      "size_bytes": 162
+    },
+    {
+      "source_path": "console_plugin/target-mitsu-h8539/src/test/resources/golden/h8539/tune_slot.trace",
+      "dest_path": "crates/libretune-core/tests/fixtures/alphaghost/golden/h8539/tune_slot.trace",
+      "sha256": "d723d1ae03f06e5f25a6f12e498ebd3f1307cba3c15d89b5d9f83c0a6f43c208",
+      "size_bytes": 33665
+    },
+    {
+      "source_path": "console_plugin/target-mitsu-h8539/src/test/resources/golden/h8539/stock_entry_identify.trace",
+      "dest_path": "crates/libretune-core/tests/fixtures/alphaghost/golden/h8539/stock_entry_identify.trace",
+      "sha256": "e97f7c2fa13994923ac165ca8720734dc5992cb63cc4b6be7ae97610d78f715b",
+      "size_bytes": 5514
+    },
+    {
+      "source_path": "reference/generated/speeduino_sh7055.ini",
+      "dest_path": "crates/libretune-core/tests/fixtures/alphaghost/inis/speeduino_sh7055.ini",
+      "sha256": "52d9ddc6569e929718b6569260c77865766cdb7f52293de5f22f2af23577a22c",
+      "size_bytes": 539205
+    },
+    {
+      "source_path": "reference/generated/speeduino_sh7052_eclipse.ini",
+      "dest_path": "crates/libretune-core/tests/fixtures/alphaghost/inis/speeduino_sh7052_eclipse.ini",
+      "sha256": "ace51e97c41980e939da6eec356fcbfa981298df85e566155edc74829d260f9b",
+      "size_bytes": 539221
+    },
+    {
+      "source_path": "reference/generated/speeduino_mitsu_h8539.ini",
+      "dest_path": "crates/libretune-core/tests/fixtures/alphaghost/inis/speeduino_mitsu_h8539.ini",
+      "sha256": "e07861a87c3c37ed80599f478230344b2fda5c2f184d5a696796829df8d6d3c4",
+      "size_bytes": 424239
+    },
+    {
+      "source_path": "reference/generated/speeduino_c167_simk41.ini",
+      "dest_path": "crates/libretune-core/tests/fixtures/alphaghost/inis/speeduino_c167_simk41.ini",
+      "sha256": "167e0384e5e0daafaacab8c99165b5f0be20242422e929096ae1e81ea3b74e94",
+      "size_bytes": 443556
+    }
+  ]
+}
