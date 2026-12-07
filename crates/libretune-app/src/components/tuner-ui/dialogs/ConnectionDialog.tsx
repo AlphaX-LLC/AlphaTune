@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { RotateCw } from 'lucide-react';
 import { Dialog, Button } from '../../common';
 import '../Dialogs.css';
@@ -11,6 +12,19 @@ export interface PortDetail {
   kind: PortKind;
   manufacturer?: string | null;
   product?: string | null;
+}
+
+export type ConnectionModeType = 'Serial' | 'Tcp' | 'AlphaGhost';
+
+export interface AlphaGhostAdapterInfo {
+  kind: 'open_port2' | 'kkl' | 'tcp' | 'native_sim';
+  device: string;
+  label: string;
+}
+
+export interface AlphaGhostConnectParams {
+  adapter: AlphaGhostAdapterInfo;
+  targetHint: string | null;
 }
 
 /** Text shown for a port in the picker. The option's value stays the bare
@@ -35,13 +49,17 @@ interface ConnectionDialogProps extends DialogProps {
   baudRate: number;
   timeoutMs: number;
   // Connection type and TCP settings
-  connectionType?: 'Serial' | 'Tcp';
-  onConnectionTypeChange?: (type: 'Serial' | 'Tcp') => void;
+  connectionType?: ConnectionModeType;
+  onConnectionTypeChange?: (type: ConnectionModeType) => void;
   tcpHost?: string;
   onTcpHostChange?: (host: string) => void;
   tcpPort?: number;
   onTcpPortChange?: (port: number) => void;
-  
+
+  /** Experimental native alphaGhost K-line transport gate (from Settings). */
+  alphaGhostNativeEnabled?: boolean;
+  onConnectAlphaGhost?: (params: AlphaGhostConnectParams) => void;
+
   connected: boolean;
   connecting: boolean;
   onPortChange: (port: string) => void;
@@ -67,8 +85,8 @@ interface ConnectionDialogProps extends DialogProps {
   connectionPhase?: string;
 }
 
-export function ConnectionDialog({ 
-  isOpen, 
+export function ConnectionDialog({
+  isOpen,
   onClose,
   ports,
   portDetails,
@@ -81,6 +99,8 @@ export function ConnectionDialog({
   onTcpHostChange,
   tcpPort = 29001,
   onTcpPortChange,
+  alphaGhostNativeEnabled = false,
+  onConnectAlphaGhost,
   connected,
   connecting,
   onPortChange,
@@ -101,6 +121,59 @@ export function ConnectionDialog({
   // Track previous connected state to detect connection transitions
   const prevConnectedRef = useRef<boolean>(connected);
 
+  // alphaGhost K-line adapter + target + battery voltage state
+  const [agAdapters, setAgAdapters] = useState<AlphaGhostAdapterInfo[]>([]);
+  const [agLoadingAdapters, setAgLoadingAdapters] = useState(false);
+  const [selectedAgDevice, setSelectedAgDevice] = useState<string>('');
+  const [agTargetHint, setAgTargetHint] = useState<string>('auto');
+  const [agVoltage, setAgVoltage] = useState<number | null>(null);
+  const [agVoltageLoading, setAgVoltageLoading] = useState(false);
+  const [agVoltageError, setAgVoltageError] = useState<string | null>(null);
+
+  const selectedAgAdapter = agAdapters.find((a) => a.device === selectedAgDevice) ?? null;
+
+  const refreshAgAdapters = useCallback(async () => {
+    setAgLoadingAdapters(true);
+    try {
+      const list = await invoke<AlphaGhostAdapterInfo[]>('list_alphaghost_adapters');
+      const items = Array.isArray(list) ? list : [];
+      setAgAdapters(items);
+      setSelectedAgDevice((prev) => {
+        if (prev && items.some((a) => a.device === prev)) return prev;
+        return items[0]?.device ?? '';
+      });
+    } catch {
+      setAgAdapters([]);
+    } finally {
+      setAgLoadingAdapters(false);
+    }
+  }, []);
+
+  const probeVoltage = useCallback(async (adapter: AlphaGhostAdapterInfo | null) => {
+    if (!adapter || adapter.kind !== 'open_port2') {
+      setAgVoltage(null);
+      setAgVoltageError(null);
+      return;
+    }
+    setAgVoltageLoading(true);
+    setAgVoltageError(null);
+    try {
+      const v = await invoke<number | null>('probe_alphaghost_voltage', {
+        transport: {
+          kind: 'open_port2',
+          device: adapter.device,
+          auto_reconnect: true,
+        },
+      });
+      setAgVoltage(typeof v === 'number' ? v : null);
+    } catch (err) {
+      setAgVoltage(null);
+      setAgVoltageError(String(err));
+    } finally {
+      setAgVoltageLoading(false);
+    }
+  }, []);
+
   // Auto-close only after a successful connect while the dialog is open.
   // Leave it open on failure so the user can retry / adjust settings.
   useEffect(() => {
@@ -114,6 +187,44 @@ export function ConnectionDialog({
     prevConnectedRef.current = connected;
   }, [connected, isOpen, onClose]);
 
+  useEffect(() => {
+    if (!isOpen || !alphaGhostNativeEnabled || connectionType !== 'AlphaGhost') return;
+    void refreshAgAdapters();
+  }, [isOpen, alphaGhostNativeEnabled, connectionType, refreshAgAdapters]);
+
+  useEffect(() => {
+    if (!isOpen || !alphaGhostNativeEnabled || connectionType !== 'AlphaGhost') return;
+    void probeVoltage(selectedAgAdapter);
+  }, [isOpen, alphaGhostNativeEnabled, connectionType, selectedAgAdapter, probeVoltage]);
+
+  // If setting was disabled while AlphaGhost mode was active, return to Serial.
+  useEffect(() => {
+    if (!alphaGhostNativeEnabled && connectionType === 'AlphaGhost') {
+      onConnectionTypeChange?.('Serial');
+    }
+  }, [alphaGhostNativeEnabled, connectionType, onConnectionTypeChange]);
+
+  const handlePrimaryConnect = () => {
+    if (connectionType === 'AlphaGhost') {
+      if (selectedAgAdapter) {
+        onConnectAlphaGhost?.({
+          adapter: selectedAgAdapter,
+          targetHint: agTargetHint === 'auto' ? null : agTargetHint,
+        });
+      }
+      return;
+    }
+    onConnect();
+  };
+
+  const connectDisabled =
+    connecting ||
+    (connectionType === 'AlphaGhost'
+      ? !selectedAgAdapter
+      : connectionType === 'Tcp'
+        ? !tcpHost.trim()
+        : !selectedPort);
+
   return (
     <Dialog
       open={isOpen}
@@ -125,7 +236,7 @@ export function ConnectionDialog({
       <Dialog.Body>
           <div className="dialog-form-group">
             <label>Connection Mode</label>
-            <div className="dialog-row radio-group" style={{ display: 'flex', gap: '15px', alignItems: 'center', marginBottom: '10px' }}>
+            <div className="dialog-row radio-group" style={{ display: 'flex', gap: '15px', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap' }}>
                 <label className="radio-label" style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: connected ? 'default' : 'pointer' }}>
                   <input
                     type="radio"
@@ -144,16 +255,27 @@ export function ConnectionDialog({
                   />
                   <span>TCP / WiFi</span>
                 </label>
+                {alphaGhostNativeEnabled && (
+                  <label className="radio-label" style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: connected ? 'default' : 'pointer' }}>
+                    <input
+                      type="radio"
+                      checked={connectionType === 'AlphaGhost'}
+                      onChange={() => onConnectionTypeChange?.('AlphaGhost')}
+                      disabled={connected}
+                    />
+                    <span>alphaGhost K-line</span>
+                  </label>
+                )}
             </div>
           </div>
-          
+
           {connectionType === 'Serial' ? (
             <>
               <div className="dialog-form-group">
                 <label>Serial Port</label>
                 <div className="dialog-port-row">
-                  <select 
-                    value={selectedPort} 
+                  <select
+                    value={selectedPort}
                     onChange={(e) => onPortChange(e.target.value)}
                     disabled={connected}
                   >
@@ -187,11 +309,11 @@ export function ConnectionDialog({
                   </p>
                 )}
               </div>
-              
+
               <div className="dialog-form-group">
                 <label>Baud Rate</label>
-                <select 
-                  value={baudRate} 
+                <select
+                  value={baudRate}
                   onChange={(e) => onBaudChange(Number(e.target.value))}
                   disabled={connected}
                 >
@@ -202,6 +324,91 @@ export function ConnectionDialog({
                   <option value={9600}>9600</option>
                 </select>
               </div>
+            </>
+          ) : connectionType === 'AlphaGhost' ? (
+            <>
+              <div className="dialog-form-group">
+                <label htmlFor="alphaghost-adapter-select">K-line Adapter</label>
+                <div className="dialog-port-row">
+                  <select
+                    id="alphaghost-adapter-select"
+                    value={selectedAgDevice}
+                    onChange={(e) => setSelectedAgDevice(e.target.value)}
+                    disabled={connected || agLoadingAdapters}
+                  >
+                    {agAdapters.length === 0 ? (
+                      <option value="">No OpenPort 2.0 or KKL adapters found</option>
+                    ) : (
+                      agAdapters.map((adapter) => (
+                        <option key={`${adapter.kind}:${adapter.device}`} value={adapter.device}>
+                          {adapter.label}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => void refreshAgAdapters()}
+                    disabled={connected || agLoadingAdapters}
+                  >
+                    <RotateCw size={14} /> Refresh
+                  </button>
+                </div>
+              </div>
+
+              <div className="dialog-form-group">
+                <label htmlFor="alphaghost-target-select">Target ECU</label>
+                <select
+                  id="alphaghost-target-select"
+                  value={agTargetHint}
+                  onChange={(e) => setAgTargetHint(e.target.value)}
+                  disabled={connected}
+                >
+                  <option value="auto">Auto</option>
+                  <option value="sh7055">SH7055</option>
+                  <option value="sh7052_eclipse">SH7052</option>
+                  <option value="mitsu_h8539">H8/539F</option>
+                  <option value="simk41">SIMK41</option>
+                </select>
+              </div>
+
+              {selectedAgAdapter?.kind === 'open_port2' && (
+                <div className="dialog-form-group">
+                  <label>OpenPort 2.0 Battery Voltage</label>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    {agVoltageLoading ? (
+                      <span className="field-help">Reading battery voltage…</span>
+                    ) : agVoltage !== null ? (
+                      agVoltage < 11.0 ? (
+                        <span style={{ color: 'var(--error, #ef4444)', fontWeight: 600 }}>
+                          NO 12 V ({agVoltage.toFixed(1)} V — Save Tune requires ≥ 11.0 V)
+                        </span>
+                      ) : (
+                        <span style={{ color: 'var(--success, #22c55e)', fontWeight: 600 }}>
+                          {agVoltage.toFixed(1)} V
+                        </span>
+                      )
+                    ) : (
+                      <span className="field-help">
+                        {agVoltageError ? `Voltage read failed: ${agVoltageError}` : 'Voltage unavailable'}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void probeVoltage(selectedAgAdapter)}
+                      disabled={agVoltageLoading || connecting}
+                    >
+                      Check Vbatt
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {selectedAgAdapter?.kind === 'kkl' && (
+                <div className="dialog-warning" style={{ marginBottom: 12 }}>
+                  KKL serial adapters cannot perform <strong>Save Tune</strong> (persistent ECU storage requires Tactrix OpenPort 2.0).
+                </div>
+              )}
             </>
           ) : (
             <>
@@ -262,54 +469,56 @@ export function ConnectionDialog({
             </>
           )}
 
-          <div className="dialog-form-group">
-            <label>Timeout</label>
-            <select
-              value={timeoutMs}
-              onChange={(e) => onTimeoutChange(Number(e.target.value))}
-              disabled={connected}
-            >
-              <option value={1000}>1000 ms</option>
-              <option value={2000}>2000 ms</option>
-              <option value={3000}>3000 ms</option>
-              <option value={5000}>5000 ms</option>
-            </select>
-          </div>
-
-          <div className="dialog-form-group">
-            <label>Runtime Packet Mode</label>
-            <select
-              value={runtimePacketMode}
-              onChange={(e) => onRuntimePacketModeChange && onRuntimePacketModeChange(e.target.value as any)}
-              disabled={connected}
-            >
-              <option value={'Auto'}>Auto (recommended)</option>
-              <option value={'ForceBurst'}>Force Burst</option>
-              <option value={'ForceOCH'}>Force OCH</option>
-              <option value={'Disabled'}>Disabled (use Burst)</option>
-            </select>
-            <div className="field-help">Per-connection override for runtime packet selection</div>
-            <div className="field-help">OCH (On-Controller Block Read): use INI-defined block reads when supported by the ECU (configured via <code>ochGetCommand</code> / <code>ochBlockSize</code>).</div>
-          </div>
-
-
-
-          {/* INI defaults display */}
-          {iniDefaults && (
-            <div className="dialog-form-group ini-defaults">
-              <label>INI Defaults</label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <div><strong>Baud:</strong> {iniDefaults.default_baud_rate}</div>
-                <div><strong>Timeout:</strong> {iniDefaults.timeout_ms} ms</div>
-                <div><strong>interWriteDelay:</strong> {iniDefaults.inter_write_delay} ms</div>
-                <div><strong>Delay after port open:</strong> {iniDefaults.delay_after_port_open} ms</div>
-                <button className="primary-btn" style={{ marginTop: '8px' }} onClick={() => onApplyIniDefaults && onApplyIniDefaults()} disabled={connected === true ? false : false}>
-                  Apply INI defaults
-                </button>
+          {connectionType !== 'AlphaGhost' && (
+            <>
+              <div className="dialog-form-group">
+                <label>Timeout</label>
+                <select
+                  value={timeoutMs}
+                  onChange={(e) => onTimeoutChange(Number(e.target.value))}
+                  disabled={connected}
+                >
+                  <option value={1000}>1000 ms</option>
+                  <option value={2000}>2000 ms</option>
+                  <option value={3000}>3000 ms</option>
+                  <option value={5000}>5000 ms</option>
+                </select>
               </div>
-            </div>
-          )} 
-          
+
+              <div className="dialog-form-group">
+                <label>Runtime Packet Mode</label>
+                <select
+                  value={runtimePacketMode}
+                  onChange={(e) => onRuntimePacketModeChange && onRuntimePacketModeChange(e.target.value as any)}
+                  disabled={connected}
+                >
+                  <option value={'Auto'}>Auto (recommended)</option>
+                  <option value={'ForceBurst'}>Force Burst</option>
+                  <option value={'ForceOCH'}>Force OCH</option>
+                  <option value={'Disabled'}>Disabled (use Burst)</option>
+                </select>
+                <div className="field-help">Per-connection override for runtime packet selection</div>
+                <div className="field-help">OCH (On-Controller Block Read): use INI-defined block reads when supported by the ECU (configured via <code>ochGetCommand</code> / <code>ochBlockSize</code>).</div>
+              </div>
+
+              {/* INI defaults display */}
+              {iniDefaults && (
+                <div className="dialog-form-group ini-defaults">
+                  <label>INI Defaults</label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <div><strong>Baud:</strong> {iniDefaults.default_baud_rate}</div>
+                    <div><strong>Timeout:</strong> {iniDefaults.timeout_ms} ms</div>
+                    <div><strong>interWriteDelay:</strong> {iniDefaults.inter_write_delay} ms</div>
+                    <div><strong>Delay after port open:</strong> {iniDefaults.delay_after_port_open} ms</div>
+                    <button className="primary-btn" style={{ marginTop: '8px' }} onClick={() => onApplyIniDefaults && onApplyIniDefaults()} disabled={connected === true ? false : false}>
+                      Apply INI defaults
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
           <div className="dialog-status">
             <span className={`status-indicator ${connected ? 'connected' : 'disconnected'}`} />
             {statusMessage
@@ -335,8 +544,8 @@ export function ConnectionDialog({
         ) : (
           <Button
             variant="primary"
-            onClick={onConnect}
-            disabled={connecting || !selectedPort}
+            onClick={handlePrimaryConnect}
+            disabled={connectDisabled}
           >
             {connecting ? 'Connecting...' : 'Connect'}
           </Button>

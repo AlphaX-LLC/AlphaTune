@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ReactNode } from "react";
 import type { TFunction } from "i18next";
+import { HardDriveDownload } from "lucide-react";
 import type { ToolbarItem } from "../components/tuner-ui";
 import ConnectionMetrics from "../components/layout/ConnectionMetrics";
 import type { ConnectionStatus, IniCapabilities } from "../types/app";
@@ -14,6 +15,10 @@ export interface BuildToolbarItemsDeps {
   isLogging: boolean;
   connectionRuntimePacketMode: string | null;
   defaultRuntimePacketMode: string;
+  isAlphaGhost?: boolean;
+  alphaGhostRamOnlyDirty?: boolean;
+  alphaGhostSaveTuneProgress?: { stage: string; percent: number; message: string } | null;
+  onAlphaGhostSaveTune?: () => void;
   setLoadDialogOpen: (open: boolean) => void;
   setSaveDialogOpen: (open: boolean) => void;
   setBurnDialogOpen: (open: boolean) => void;
@@ -26,12 +31,14 @@ export interface BuildToolbarItemsDeps {
 export function buildToolbarItems(deps: BuildToolbarItemsDeps): ToolbarItem[] {
   const {
     t, status, tuneModified, iniCapabilities, isLogging, connectionRuntimePacketMode, defaultRuntimePacketMode,
+    isAlphaGhost, alphaGhostRamOnlyDirty, alphaGhostSaveTuneProgress, onAlphaGhostSaveTune,
     setLoadDialogOpen, setSaveDialogOpen, setBurnDialogOpen, setConnectionDialogOpen,
     setSettingsDialogOpen, setActiveTabId, setIsLogging,
   } = deps;
 
   const connected = status.state === 'Connected';
   const canBurn = connected && tuneModified;
+  const savingAlphaGhost = !!alphaGhostSaveTuneProgress && alphaGhostSaveTuneProgress.stage !== 'complete';
 
   const items: ToolbarItem[] = [
     { id: "open", icon: "open", tooltip: t('toolbar.openTune'), onClick: () => setLoadDialogOpen(true) },
@@ -48,6 +55,43 @@ export function buildToolbarItems(deps: BuildToolbarItemsDeps): ToolbarItem[] {
       disabled: !canBurn,
       variant: canBurn ? 'burn-pending' : undefined,
     },
+    ...(connected && isAlphaGhost && onAlphaGhostSaveTune
+      ? [{
+          id: "alphaghost-save-tune",
+          icon: "save",
+          tooltip: savingAlphaGhost
+            ? alphaGhostSaveTuneProgress.message
+            : alphaGhostRamOnlyDirty
+              ? "In ECU RAM — click to Save Tune to ECU storage"
+              : "Save Tune to ECU storage",
+          disabled: savingAlphaGhost,
+          content: (
+            <button
+              type="button"
+              className={`toolbar-alphaghost-save-btn${alphaGhostRamOnlyDirty ? ' toolbar-alphaghost-save-btn--dirty' : ''}`}
+              disabled={savingAlphaGhost}
+              onClick={(e) => {
+                e.stopPropagation();
+                onAlphaGhostSaveTune();
+              }}
+              title={
+                savingAlphaGhost
+                  ? alphaGhostSaveTuneProgress.message
+                  : alphaGhostRamOnlyDirty
+                    ? "In ECU RAM — not saved to ECU storage. Click to Save Tune."
+                    : "Save Tune to non-volatile ECU storage"
+              }
+            >
+              <HardDriveDownload size={14} />
+              <span>
+                {savingAlphaGhost
+                  ? `Saving (${alphaGhostSaveTuneProgress.percent}%)…`
+                  : 'Save Tune'}
+              </span>
+            </button>
+          ) as ReactNode,
+        }]
+      : []),
     { id: "sep1", icon: "", tooltip: "", separator: true },
     {
       id: "connect",

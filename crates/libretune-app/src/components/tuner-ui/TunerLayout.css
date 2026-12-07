@@ -53,6 +53,36 @@
   position: relative;
 }
 
+.tuner-layout-content--dimmed {
+  opacity: 0.45;
+  filter: grayscale(0.75);
+  pointer-events: none;
+  transition: opacity 0.2s ease, filter 0.2s ease;
+}
+
+.alphaghost-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.alphaghost-banner--warning {
+  background: rgba(245, 158, 11, 0.14);
+  color: var(--text-primary);
+  border-bottom-color: rgba(245, 158, 11, 0.45);
+}
+
+.alphaghost-banner--reconnecting {
+  background: rgba(59, 130, 246, 0.14);
+  color: var(--text-primary);
+  border-bottom-color: rgba(59, 130, 246, 0.45);
+}
+
 /* When no tabs are open, show welcome message */
 .tuner-layout-content:empty::before {
   content: 'Open a table, dialog, or dashboard from the sidebar';

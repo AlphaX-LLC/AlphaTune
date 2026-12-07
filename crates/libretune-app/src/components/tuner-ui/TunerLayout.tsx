@@ -57,6 +57,11 @@ export interface TunerLayoutProps {
   realtimeChannels?: string[];
   channelInfoMap?: Record<string, ChannelInfoForStatusBar>;
 
+  /** Optional persistent banner(s) rendered above the document content area. */
+  topBanner?: ReactNode;
+  /** Grey out / disable document content (e.g. while alphaGhost link is reconnecting). */
+  dimContent?: boolean;
+
   // Content
   children: ReactNode;
 }
@@ -136,6 +141,8 @@ export function TunerLayout({
   onAgentPanelPopOut,
   realtimeChannels,
   channelInfoMap,
+  topBanner,
+  dimContent,
   children,
 }: TunerLayoutProps) {
   const [sidebarWidth, setSidebarWidth] = useState(240);
@@ -184,8 +191,11 @@ export function TunerLayout({
             onTabPopout={onTabPopout}
           />
           
+          {/* Persistent top banners (e.g. alphaGhost default password / reconnecting) */}
+          {topBanner}
+
           {/* Tab content */}
-          <div className="tuner-layout-content">
+          <div className={`tuner-layout-content${dimContent ? ' tuner-layout-content--dimmed' : ''}`}>
             {children}
           </div>
         </div>

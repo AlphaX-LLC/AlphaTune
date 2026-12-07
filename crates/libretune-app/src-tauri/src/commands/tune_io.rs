@@ -72,15 +72,18 @@ pub async fn burn_to_ecu(
     // Save window state before critical operation (in case of crash)
     let _ = app.save_window_state(StateFlags::all());
 
-    let mut conn_guard = state.connection.lock().await;
-    let conn = conn_guard.as_mut().ok_or("Not connected to ECU")?;
+    {
+        let mut conn_guard = state.connection.lock().await;
+        let conn = conn_guard.as_mut().ok_or("Not connected to ECU")?;
 
-    // Send burn command to ECU
-    // The 'b' command tells the ECU to write RAM to flash
-    conn.send_burn_command()
-        .map_err(|e| format!("Burn failed: {}", e))?;
+        // Send burn command to ECU
+        // The 'b' command tells the ECU to write RAM to flash
+        conn.send_burn_command()
+            .map_err(|e| format!("Burn failed: {}", e))?;
+    }
 
     *state.tune_modified.lock().await = false;
+    let _ = state.note_alphaghost_burn_succeeded().await;
 
     Ok(())
 }
@@ -93,6 +96,23 @@ pub async fn execute_controller_command(
     command_name: String,
 ) -> Result<(), String> {
     let bytes = resolve_controller_command(&state, &command_name).await?;
+    if command_name == "cmdSaveTune" || bytes == b"E\x0E\x00" {
+        let is_alphaghost = {
+            let conn_guard = state.connection.lock().await;
+            conn_guard
+                .as_ref()
+                .is_some_and(|c| c.ecu_type() == libretune_core::ini::EcuType::AlphaGhost)
+        };
+        if is_alphaghost {
+            match state.save_alphaghost_tune(false).await {
+                Ok(()) => return Ok(()),
+                Err(e) if e.to_string() == "Not connected to an alphaGhost ECU" => {
+                    // Connected via TCP bridge (connect_to_ecu): fall through and send E\x0E\x00.
+                }
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+    }
     send_controller_command_bytes(&state, &bytes).await
 }
 

@@ -229,6 +229,24 @@ fn apply_setting(settings: &mut Settings, key: &str, value: &str) -> Result<(), 
         "key_off_timeout_sec" => {
             settings.key_off_timeout_sec = value.parse().map_err(|_| "Invalid number value")?
         }
+        "alphaghost_native_enabled" => {
+            settings.alphaghost_native_enabled =
+                value.parse().map_err(|_| "Invalid boolean value")?
+        }
+        "alphaghost_sh7055_kernel_path" => {
+            settings.alphaghost_sh7055_kernel_path = if value.trim().is_empty() {
+                None
+            } else {
+                Some(value.trim().to_string())
+            }
+        }
+        "alphaghost_h8_loader_path" => {
+            settings.alphaghost_h8_loader_path = if value.trim().is_empty() {
+                None
+            } else {
+                Some(value.trim().to_string())
+            }
+        }
         _ => return Err(format!("Unknown setting: {}", key)),
     }
     Ok(())

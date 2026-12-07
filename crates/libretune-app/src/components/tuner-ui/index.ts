@@ -39,7 +39,13 @@ export {
   AboutDialog,
   ConnectionDialog,
 } from './Dialogs';
-export type { PortDetail, PortKind } from './dialogs/ConnectionDialog';
+export type {
+  PortDetail,
+  PortKind,
+  ConnectionModeType,
+  AlphaGhostAdapterInfo,
+  AlphaGhostConnectParams,
+} from './dialogs/ConnectionDialog';
 
 // AutoTune
 export { AutoTune } from './AutoTune';

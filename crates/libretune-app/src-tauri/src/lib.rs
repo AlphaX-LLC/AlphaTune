@@ -43,6 +43,13 @@ use commands::agent::{
     agent_apply_proposals, agent_delete_chat, agent_list_chats, agent_load_chat, agent_save_chat,
     agent_send_message, agent_status, agent_stop,
 };
+use commands::alphaghost::{
+    alphaghost_keepalive_tick, alphaghost_realtime_interval_ms, burn_alphaghost,
+    cancel_alphaghost_auth, change_alphaghost_password, confirm_alphaghost_unprotected,
+    connect_alphaghost, disconnect_alphaghost, list_alphaghost_adapters,
+    note_alphaghost_burn_succeeded, probe_alphaghost_voltage, recover_alphaghost_link,
+    resolve_alphaghost_tune_revert, save_alphaghost_tune, submit_alphaghost_password,
+};
 use commands::annotations::{
     delete_annotation, get_all_annotations, get_annotation, get_table_annotations, set_annotation,
 };
@@ -495,6 +502,22 @@ pub fn run() {
             execute_wasm_plugin,
             get_wasm_plugin_info,
             log_webview_message,
+            // alphaGhost K-line & auth commands
+            list_alphaghost_adapters,
+            probe_alphaghost_voltage,
+            connect_alphaghost,
+            submit_alphaghost_password,
+            cancel_alphaghost_auth,
+            confirm_alphaghost_unprotected,
+            disconnect_alphaghost,
+            change_alphaghost_password,
+            burn_alphaghost,
+            note_alphaghost_burn_succeeded,
+            alphaghost_realtime_interval_ms,
+            alphaghost_keepalive_tick,
+            recover_alphaghost_link,
+            resolve_alphaghost_tune_revert,
+            save_alphaghost_tune,
             // Local MCP server (read-only tune tools for external agents)
             mcp::commands::mcp_status,
             mcp::commands::mcp_set_enabled,

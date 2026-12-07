@@ -37,7 +37,7 @@ interface CurrentProject {
 interface SettingsDialogProps extends DialogProps {
   theme: string;
   onThemeChange: (theme: string) => void;
-  onSettingsChange?: (settings: { units?: string; autoBurnOnClose?: boolean; demoMode?: boolean; indicatorColumnCount?: string; indicatorFillEmpty?: boolean; indicatorTextFit?: string; statusBarChannels?: string[]; runtimePacketMode?: string; autoSyncGaugeRanges?: boolean }) => void;
+  onSettingsChange?: (settings: { units?: string; autoBurnOnClose?: boolean; demoMode?: boolean; indicatorColumnCount?: string; indicatorFillEmpty?: boolean; indicatorTextFit?: string; statusBarChannels?: string[]; runtimePacketMode?: string; autoSyncGaugeRanges?: boolean; alphaGhostNativeEnabled?: boolean }) => void;
   currentProject?: CurrentProject | null;
   /** Whether ECU-derived (INI) tuning menus are shown in the top menu bar. */
   showEcuMenusInMenubar?: boolean;
@@ -110,6 +110,11 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
   // Auto-reconnect setting: whether to automatically sync & reconnect after controller commands
   const [autoReconnectAfterControllerCommand, setAutoReconnectAfterControllerCommand] = useState<boolean>(true);
   const [autoReconnectAfterFirmware, setAutoReconnectAfterFirmware] = useState<boolean>(true);
+
+  // alphaGhost native K-line settings (off by default, experimental/advanced)
+  const [alphaGhostNativeEnabled, setAlphaGhostNativeEnabled] = useState<boolean>(false);
+  const [alphaGhostSh7055KernelPath, setAlphaGhostSh7055KernelPath] = useState<string>('');
+  const [alphaGhostH8LoaderPath, setAlphaGhostH8LoaderPath] = useState<string>('');
   
   // Auto-record settings for data logging
   const [autoRecordEnabled, setAutoRecordEnabled] = useState(false);
@@ -210,6 +215,9 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
         if (settings.ai_capability_tier !== undefined) setAiCapabilityTier(settings.ai_capability_tier);
         if (settings.auto_reconnect_after_controller_command !== undefined) setAutoReconnectAfterControllerCommand(!!settings.auto_reconnect_after_controller_command);
         if (settings.auto_reconnect_after_firmware !== undefined) setAutoReconnectAfterFirmware(!!settings.auto_reconnect_after_firmware);
+        setAlphaGhostNativeEnabled(!!settings.alphaghost_native_enabled);
+        setAlphaGhostSh7055KernelPath(settings.alphaghost_sh7055_kernel_path ?? '');
+        setAlphaGhostH8LoaderPath(settings.alphaghost_h8_loader_path ?? '');
         // Auto-record settings
         if (settings.auto_record_enabled !== undefined) setAutoRecordEnabled(!!settings.auto_record_enabled);
         if (settings.key_on_threshold_rpm !== undefined) setKeyOnThresholdRpm(settings.key_on_threshold_rpm);
@@ -398,6 +406,24 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
     }
   }, [onSettingsChange]);
 
+  const handleBrowseBinaryPath = useCallback(async (setter: (path: string) => void, title: string) => {
+    try {
+      const selected = await open({
+        title,
+        multiple: false,
+        filters: [
+          { name: 'Binary Files', extensions: ['bin'] },
+          { name: 'All Files', extensions: ['*'] },
+        ],
+      });
+      if (selected && typeof selected === 'string') {
+        setter(selected);
+      }
+    } catch (e) {
+      console.error('Failed to pick binary file:', e);
+    }
+  }, []);
+
   const handleSwitchIni = useCallback(async () => {
     if (!currentProject) {
       alert('No project is currently open');
@@ -507,6 +533,9 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
         ['ai_assistant_enabled', aiEnabled.toString()],
         ['auto_reconnect_after_controller_command', autoReconnectAfterControllerCommand.toString()],
         ['auto_reconnect_after_firmware', autoReconnectAfterFirmware.toString()],
+        ['alphaghost_native_enabled', alphaGhostNativeEnabled.toString()],
+        ['alphaghost_sh7055_kernel_path', alphaGhostSh7055KernelPath.trim()],
+        ['alphaghost_h8_loader_path', alphaGhostH8LoaderPath.trim()],
         ['auto_record_enabled', autoRecordEnabled.toString()],
         ['key_on_threshold_rpm', keyOnThresholdRpm.toString()],
         ['key_off_timeout_sec', keyOffTimeoutSec.toString()],
@@ -545,7 +574,7 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
         }
       }
 
-      onSettingsChange?.({ units: localUnits, autoBurnOnClose, indicatorColumnCount, indicatorFillEmpty, indicatorTextFit, statusBarChannels, runtimePacketMode, autoSyncGaugeRanges });
+      onSettingsChange?.({ units: localUnits, autoBurnOnClose, indicatorColumnCount, indicatorFillEmpty, indicatorTextFit, statusBarChannels, runtimePacketMode, autoSyncGaugeRanges, alphaGhostNativeEnabled });
     } catch (e) {
       // Catch any unexpected throw so it is surfaced rather than leaving the
       // dialog stuck in the 'saving' state.
@@ -559,7 +588,7 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
       }
     }
     return errors;
-  }, [localTheme, localLanguage, localUnits, autoBurnOnClose, statusBarChannels, indicatorColumnCount, indicatorFillEmpty, indicatorTextFit, heatmapValueScheme, heatmapChangeScheme, heatmapCoverageScheme, gaugeSnapToGrid, gaugeFreeMove, gaugeLock, autoSyncGaugeRanges, dashboardRefreshHz, gaugeRightAlignValues, autoCommitOnSave, commitMessageFormat, runtimePacketMode, ecuMode, aiProvider, aiBaseUrl, aiApiKey, aiModel, chatGptModel, aiCapabilityTier, aiRiskAcked, aiEnabled, autoReconnectAfterControllerCommand, autoReconnectAfterFirmware, autoRecordEnabled, keyOnThresholdRpm, keyOffTimeoutSec, alertLargeChangeEnabled, alertLargeChangeAbs, alertLargeChangePercent, hotkeyBindings, autoConnect, iniIncludeDirs, currentProject, onThemeChange, onSettingsChange]);
+  }, [localTheme, localLanguage, localUnits, autoBurnOnClose, statusBarChannels, indicatorColumnCount, indicatorFillEmpty, indicatorTextFit, heatmapValueScheme, heatmapChangeScheme, heatmapCoverageScheme, gaugeSnapToGrid, gaugeFreeMove, gaugeLock, autoSyncGaugeRanges, dashboardRefreshHz, gaugeRightAlignValues, autoCommitOnSave, commitMessageFormat, runtimePacketMode, ecuMode, aiProvider, aiBaseUrl, aiApiKey, aiModel, chatGptModel, aiCapabilityTier, aiRiskAcked, aiEnabled, autoReconnectAfterControllerCommand, autoReconnectAfterFirmware, alphaGhostNativeEnabled, alphaGhostSh7055KernelPath, alphaGhostH8LoaderPath, autoRecordEnabled, keyOnThresholdRpm, keyOffTimeoutSec, alertLargeChangeEnabled, alertLargeChangeAbs, alertLargeChangePercent, hotkeyBindings, autoConnect, iniIncludeDirs, currentProject, onThemeChange, onSettingsChange]);
 
   // Windows-convention buttons:
   //  - Apply: save WITHOUT closing (so the user can verify it worked). The
@@ -895,6 +924,74 @@ export function SettingsDialog({ isOpen, onClose, theme, onThemeChange, onSettin
               After OpenBLT updates, AlphaTune waits for the ECU to reboot and retries the last known port automatically.
             </span>
           </div>
+
+          <h3 style={{ marginTop: '1.5rem', marginBottom: '0.5rem' }}>alphaGhost Native K-line (Experimental / Advanced)</h3>
+
+          <div className="dialog-form-group">
+            <label>
+              <input
+                type="checkbox"
+                checked={alphaGhostNativeEnabled}
+                onChange={(e) => setAlphaGhostNativeEnabled(e.target.checked)}
+              />
+              Enable native alphaGhost K-line transport (OpenPort 2.0 / KKL) [Experimental]
+            </label>
+            <span className="dialog-form-note">
+              Advanced/experimental: connects directly to SH7055, SH7052, H8/539F, and SIMK41 ECUs over K-line without <code>kline_bridge</code>. Disabled by default.
+            </span>
+          </div>
+
+          <FormField
+            label="SH7055 Boot Kernel Path (optional override)"
+            help="Optional path to a clean-room SH7055 boot kernel binary used by Save Tune. Leave blank to use the bundled kernel."
+          >
+            {(id) => (
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                <input
+                  id={id}
+                  type="text"
+                  value={alphaGhostSh7055KernelPath}
+                  onChange={(e) => setAlphaGhostSh7055KernelPath(e.target.value)}
+                  placeholder="Bundled default"
+                  style={{ flex: 1, fontFamily: 'monospace' }}
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void handleBrowseBinaryPath(setAlphaGhostSh7055KernelPath, 'Select SH7055 Boot Kernel Binary')}
+                >
+                  Browse…
+                </Button>
+              </div>
+            )}
+          </FormField>
+
+          <FormField
+            label="H8/539F RAM Loader Path (optional override)"
+            help="Optional path to a clean-room H8/539F RAM loader binary used by Save Tune. Leave blank to use the bundled loader."
+          >
+            {(id) => (
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                <input
+                  id={id}
+                  type="text"
+                  value={alphaGhostH8LoaderPath}
+                  onChange={(e) => setAlphaGhostH8LoaderPath(e.target.value)}
+                  placeholder="Bundled default"
+                  style={{ flex: 1, fontFamily: 'monospace' }}
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void handleBrowseBinaryPath(setAlphaGhostH8LoaderPath, 'Select H8/539F RAM Loader Binary')}
+                >
+                  Browse…
+                </Button>
+              </div>
+            )}
+          </FormField>
 
           {/* Show small live metrics in connection dialog too */}
           <div style={{ marginTop: '0.6rem' }}>

@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { isSafeWebUrl } from "./utils/urlSafety";
 import { listen } from "@tauri-apps/api/event";
@@ -17,7 +17,11 @@ import {
   Tab,
   LoggingIndicator,
   type PortDetail,
+  type ConnectionModeType,
+  type AlphaGhostConnectParams,
 } from "./components/tuner-ui";
+import { Button } from "./components/common";
+import type { AlphaGhostAuthMode } from "./components/dialogs/AlphaGhostAuthModal";
 import { SimpleGaugeInfo } from "./components/curves/CurveEditor";
 import type { DialogDefinition as RendererDialogDef } from "./components/dialogs/DialogRenderer";
 import { HelpTopicData } from "./components/dialogs/HelpViewer";
@@ -254,9 +258,48 @@ function AppContent() {
   const [lastSerialPort, setLastSerialPort] = useState<string | null>(null);
   const [baudRate, setBaudRate] = useState(115200);
   const [timeoutMs, setTimeoutMs] = useState(2000);
-  const [connectionType, setConnectionType] = useState<'Serial' | 'Tcp'>("Serial");
+  const [connectionType, setConnectionType] = useState<ConnectionModeType>("Serial");
   const [tcpHost, setTcpHost] = useState("localhost");
   const [tcpPort, setTcpPort] = useState(29001);
+  const [alphaGhostNativeEnabled, setAlphaGhostNativeEnabled] = useState(false);
+  const [alphaGhostActiveTarget, setAlphaGhostActiveTarget] = useState<string | null>(null);
+  const [alphaGhostNativeSession, setAlphaGhostNativeSession] = useState(false);
+  const [alphaGhostDefaultPwInUse, setAlphaGhostDefaultPwInUse] = useState(false);
+  const [alphaGhostReconnecting, setAlphaGhostReconnecting] = useState(false);
+  const [alphaGhostStorageState, setAlphaGhostStorageState] = useState<{
+    ramOnly: boolean;
+    statusText: string;
+  } | null>(null);
+  const [alphaGhostSaveProgress, setAlphaGhostSaveProgress] = useState<{
+    stage: string;
+    percent: number;
+    message: string;
+  } | null>(null);
+  const [alphaGhostChangePasswordOpen, setAlphaGhostChangePasswordOpen] = useState(false);
+  const [alphaGhostVppPromptOpen, setAlphaGhostVppPromptOpen] = useState(false);
+  const [alphaGhostTuneRevertState, setAlphaGhostTuneRevertState] = useState<{
+    open: boolean;
+    ecuCrc: number;
+    localCrc: number;
+  }>({ open: false, ecuCrc: 0, localCrc: 0 });
+  const [alphaGhostAuthState, setAlphaGhostAuthState] = useState<{
+    open: boolean;
+    mode: AlphaGhostAuthMode;
+    target: string;
+    protoVer?: number;
+    attemptsLeft: number;
+    warning: string | null;
+    errorMessage: string | null;
+    submitting: boolean;
+  }>({
+    open: false,
+    mode: "password",
+    target: "",
+    attemptsLeft: 3,
+    warning: null,
+    errorMessage: null,
+    submitting: false,
+  });
 
   // INI-derived defaults
   const [iniDefaults, setIniDefaults] = useState<ProtocolDefaults | null>(null);
@@ -526,6 +569,7 @@ function AppContent() {
         if (settings.status_bar_channels) setStatusBarChannels(settings.status_bar_channels);
         if (settings.last_serial_port) setLastSerialPort(settings.last_serial_port);
         if (settings.ecu_mode) setEcuMode(settings.ecu_mode);
+        setAlphaGhostNativeEnabled(!!settings.alphaghost_native_enabled);
         // Restore UI layout state.
         if (settings.sidebar_visible !== undefined) setSidebarVisible(!!settings.sidebar_visible);
         if (settings.show_ecu_menus_in_menubar !== undefined) setShowEcuMenusInMenubar(!!settings.show_ecu_menus_in_menubar);
@@ -1074,7 +1118,7 @@ function AppContent() {
         baudRate: effectiveBaud, 
         timeoutMs, 
         runtimePacketMode: runtimeMode,
-        connectionType: effectiveConnectionType,
+        connectionType: effectiveConnectionType === 'AlphaGhost' ? 'Serial' : effectiveConnectionType,
         tcpHost: effectiveTcpHost,
         tcpPort: effectiveTcpPort
       });
@@ -1168,12 +1212,180 @@ function AppContent() {
     }
   }
 
+  async function finishAlphaGhostConnected(outcome: {
+    signature: string;
+    target: string;
+    env: string;
+    baud: number;
+    mismatch_info: SignatureMismatchInfo | null;
+  }) {
+    setAlphaGhostAuthState((prev) => ({ ...prev, open: false, submitting: false, errorMessage: null }));
+    setAlphaGhostNativeSession(true);
+    setAlphaGhostActiveTarget(outcome.target);
+    setAlphaGhostReconnecting(false);
+    setConnectionDialogOpen(false);
+    await checkStatus();
+
+    if (outcome.mismatch_info) {
+      const mi = outcome.mismatch_info;
+      setSignatureMismatchInfo(mi);
+      if (mi.match_type === "mismatch") {
+        setSignatureMismatchOpen(true);
+        return;
+      }
+      showToast(
+        `Connected: ECU signature partially matches the loaded INI (ECU: ${mi.ecu_signature}). Proceeding with sync.`,
+        "warning"
+      );
+    }
+
+    const newStatus = await invoke<ConnectionStatus>("get_connection_status");
+    if (newStatus.state === "Connected" && newStatus.has_definition) {
+      await doSync();
+    }
+  }
+
+  async function handleAlphaGhostOutcome(outcome: any) {
+    if (!outcome || typeof outcome !== "object") return;
+    if (outcome.status === "connected") {
+      await finishAlphaGhostConnected(outcome);
+    } else if (outcome.status === "auth_required") {
+      setAlphaGhostAuthState({
+        open: true,
+        mode: "password",
+        target: outcome.target ?? "",
+        protoVer: outcome.proto_ver,
+        attemptsLeft: outcome.attempts_left ?? 3,
+        warning: null,
+        errorMessage: null,
+        submitting: false,
+      });
+    } else if (outcome.status === "unprotected_prompt") {
+      setAlphaGhostAuthState({
+        open: true,
+        mode: "unprotected",
+        target: outcome.target ?? "",
+        attemptsLeft: 3,
+        warning: null,
+        errorMessage: null,
+        submitting: false,
+      });
+    }
+  }
+
+  async function connectAlphaGhost(params: AlphaGhostConnectParams) {
+    setConnecting(true);
+    setSyncProgress(null);
+    setSyncStatus(null);
+    try {
+      const transport =
+        params.adapter.kind === "open_port2"
+          ? { kind: "open_port2", device: params.adapter.device, auto_reconnect: true }
+          : { kind: "kkl", device: params.adapter.device };
+      const outcome = await invoke<any>("connect_alphaghost", {
+        request: {
+          transport,
+          target_hint: params.targetHint,
+          preferred_baud: null,
+        },
+      });
+      await handleAlphaGhostOutcome(outcome);
+    } catch (e) {
+      const msg = String(e);
+      if (msg.includes("Load the INI that matches this firmware build")) {
+        setAlphaGhostAuthState({
+          open: true,
+          mode: "missing_auth_tag",
+          target: params.targetHint ?? "alphaGhost",
+          attemptsLeft: 3,
+          warning: null,
+          errorMessage: msg,
+          submitting: false,
+        });
+      } else {
+        showToast("alphaGhost connection failed: " + msg, "error");
+      }
+      await checkStatus();
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  async function submitAlphaGhostPassword(password: string, remember: boolean) {
+    setAlphaGhostAuthState((prev) => ({ ...prev, submitting: true, errorMessage: null }));
+    try {
+      const outcome = await invoke<any>("submit_alphaghost_password", { password, remember });
+      await handleAlphaGhostOutcome(outcome);
+    } catch (e) {
+      const msg = String(e);
+      setAlphaGhostAuthState((prev) => ({
+        ...prev,
+        submitting: false,
+        errorMessage: msg,
+      }));
+    }
+  }
+
+  async function confirmAlphaGhostUnprotected() {
+    setAlphaGhostAuthState((prev) => ({ ...prev, submitting: true, errorMessage: null }));
+    try {
+      const outcome = await invoke<any>("confirm_alphaghost_unprotected");
+      await handleAlphaGhostOutcome(outcome);
+    } catch (e) {
+      setAlphaGhostAuthState((prev) => ({
+        ...prev,
+        submitting: false,
+        errorMessage: String(e),
+      }));
+      showToast("Failed to connect: " + e, "error");
+    }
+  }
+
+  async function cancelAlphaGhostAuth() {
+    await invoke("cancel_alphaghost_auth").catch(() => {});
+    setAlphaGhostAuthState((prev) => ({
+      ...prev,
+      open: false,
+      submitting: false,
+      errorMessage: null,
+    }));
+  }
+
+  async function runAlphaGhostSaveTune(vppConfirmed: boolean) {
+    try {
+      if (alphaGhostNativeSession) {
+        await invoke("save_alphaghost_tune", { vppConfirmed });
+      } else {
+        await invoke("execute_controller_command", { commandName: "cmdSaveTune" });
+      }
+      showToast("Tune saved to ECU storage", "success");
+    } catch (e) {
+      showToast("Save Tune failed: " + e, "error");
+      throw e;
+    }
+  }
+
+  const handleAlphaGhostSaveTune = useCallback(() => {
+    if (alphaGhostNativeSession && alphaGhostActiveTarget === "mitsu_h8539") {
+      setAlphaGhostVppPromptOpen(true);
+      return Promise.resolve();
+    }
+    return runAlphaGhostSaveTune(false).catch(() => {});
+  }, [alphaGhostNativeSession, alphaGhostActiveTarget]);
+
   async function disconnect() {
     setConnecting(false);
     setSyncing(false);
+    setAlphaGhostNativeSession(false);
+    setAlphaGhostActiveTarget(null);
+    setAlphaGhostDefaultPwInUse(false);
+    setAlphaGhostReconnecting(false);
+    setAlphaGhostStorageState(null);
+    setAlphaGhostSaveProgress(null);
+    setAlphaGhostTuneRevertState({ open: false, ecuCrc: 0, localCrc: 0 });
     try {
       await invoke("stop_realtime_stream").catch(() => {});
-      await invoke("disconnect_ecu");
+      await invoke(alphaGhostNativeSession ? "disconnect_alphaghost" : "disconnect_ecu");
       useRealtimeStore.getState().clearChannels();
       await checkStatus();
     } catch (e) {
@@ -1661,12 +1873,146 @@ function AppContent() {
     return () => { unlisten?.(); unlistenAsk?.(); };
   }, []);
 
+  // Listen for all 9 alphaGhost session events + cmdSaveTune UI request.
+  useEffect(() => {
+    let cancelled = false;
+    const unlisteners: (() => void)[] = [];
+    let progressClearTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const reg = async <T,>(eventName: string, handler: (payload: T) => void) => {
+      try {
+        const fn = await listen<T>(eventName, (ev) => {
+          if (!cancelled) handler(ev.payload);
+        });
+        if (cancelled) {
+          fn();
+        } else {
+          unlisteners.push(fn);
+        }
+      } catch {
+        // non-fatal outside Tauri runtime (e.g. vitest)
+      }
+    };
+
+    void reg<{ target: string; proto_ver: number; attempts_left: number }>(
+      "alphaghost:auth_required",
+      (p) => {
+        setAlphaGhostReconnecting(false);
+        setAlphaGhostAuthState((prev) => ({
+          ...prev,
+          open: true,
+          mode: "password",
+          target: p?.target ?? prev.target,
+          protoVer: p?.proto_ver,
+          attemptsLeft: p?.attempts_left ?? 3,
+          submitting: false,
+        }));
+      }
+    );
+    void reg<{ attempts_left: number; warning: string | null }>(
+      "alphaghost:auth_failed",
+      (p) => {
+        setAlphaGhostAuthState((prev) => ({
+          ...prev,
+          open: true,
+          mode: "password",
+          attemptsLeft: p?.attempts_left ?? prev.attemptsLeft,
+          warning: p?.warning ?? null,
+          errorMessage: "Wrong password",
+          submitting: false,
+        }));
+      }
+    );
+    void reg("alphaghost:auth_locked_out", () => {
+      setAlphaGhostAuthState((prev) => ({
+        ...prev,
+        open: true,
+        mode: "locked_out",
+        submitting: false,
+      }));
+    });
+    void reg<{ target: string }>("alphaghost:auth_unprotected_prompt", (p) => {
+      setAlphaGhostAuthState({
+        open: true,
+        mode: "unprotected",
+        target: p?.target ?? "",
+        attemptsLeft: 3,
+        warning: null,
+        errorMessage: null,
+        submitting: false,
+      });
+    });
+    void reg("alphaghost:default_password_in_use", () => {
+      setAlphaGhostDefaultPwInUse(true);
+    });
+    void reg("alphaghost:reconnecting", () => {
+      setAlphaGhostReconnecting(true);
+    });
+    void reg<{ ecu_crc: number; local_crc: number }>(
+      "alphaghost:tune_reverted",
+      (p) => {
+        setAlphaGhostReconnecting(false);
+        setAlphaGhostTuneRevertState({
+          open: true,
+          ecuCrc: p?.ecu_crc ?? 0,
+          localCrc: p?.local_crc ?? 0,
+        });
+      }
+    );
+    void reg<{ ram_only: boolean; status_text: string }>(
+      "alphaghost:tune_storage_state",
+      (p) => {
+        setAlphaGhostStorageState({
+          ramOnly: !!p?.ram_only,
+          statusText: p?.status_text ?? "",
+        });
+      }
+    );
+    void reg<{ stage: string; percent: number; message: string }>(
+      "alphaghost:save_tune_progress",
+      (p) => {
+        if (progressClearTimer) {
+          clearTimeout(progressClearTimer);
+          progressClearTimer = null;
+        }
+        setAlphaGhostSaveProgress(p);
+        if (p?.stage === "complete") {
+          progressClearTimer = setTimeout(() => {
+            setAlphaGhostSaveProgress(null);
+          }, 1500);
+        }
+      }
+    );
+    void reg("realtime:update", () => {
+      setAlphaGhostReconnecting((prev) => (prev ? false : prev));
+    });
+
+    const handleCmdSaveTune = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ handled: boolean; promise?: Promise<void> }>).detail;
+      if (!detail || !alphaGhostNativeSession) return;
+      detail.handled = true;
+      detail.promise = handleAlphaGhostSaveTune();
+    };
+    window.addEventListener("alphaghost:save-tune-request", handleCmdSaveTune);
+
+    return () => {
+      cancelled = true;
+      if (progressClearTimer) clearTimeout(progressClearTimer);
+      window.removeEventListener("alphaghost:save-tune-request", handleCmdSaveTune);
+      unlisteners.forEach((u) => u());
+    };
+  }, [alphaGhostNativeSession, handleAlphaGhostSaveTune]);
+
   // Toolbar items
   const toolbarItems: ToolbarItem[] = useMemo(() => buildToolbarItems({
     t: tCommon, status, tuneModified, iniCapabilities, isLogging, connectionRuntimePacketMode, defaultRuntimePacketMode,
+    isAlphaGhost: ecuType === 'AlphaGhost' || alphaGhostNativeSession,
+    alphaGhostRamOnlyDirty: !!alphaGhostStorageState?.ramOnly,
+    alphaGhostSaveTuneProgress: alphaGhostSaveProgress,
+    onAlphaGhostSaveTune: () => { void handleAlphaGhostSaveTune(); },
     setLoadDialogOpen, setSaveDialogOpen, setBurnDialogOpen, setConnectionDialogOpen,
     setSettingsDialogOpen, setActiveTabId, setIsLogging,
-  }), [tCommon, status, tuneModified, isLogging, iniCapabilities, connectionRuntimePacketMode, defaultRuntimePacketMode]);
+  }), [tCommon, status, tuneModified, isLogging, iniCapabilities, connectionRuntimePacketMode, defaultRuntimePacketMode, ecuType, alphaGhostNativeSession, alphaGhostStorageState, alphaGhostSaveProgress, handleAlphaGhostSaveTune]);
 
   const sidebarItems: SidebarNode[] = useMemo(() => {
     // Build menu-based sidebar items from INI menus
@@ -1737,6 +2083,40 @@ function AppContent() {
       // Only static items like sync warnings are added here
     }
 
+    if (status.state === "Connected" && alphaGhostStorageState?.ramOnly) {
+      items.push({
+        id: "alphaghost-storage-state",
+        content: (
+          <span
+            style={{
+              color: "#f59e0b",
+              display: "flex",
+              alignItems: "center",
+              gap: "4px",
+              fontWeight: 600,
+            }}
+            title="Changes are burned to ECU RAM only. Click Save Tune to persist to ECU storage."
+          >
+            <AlertTriangle size={14} aria-hidden />
+            {alphaGhostStorageState.statusText || "In ECU RAM — not saved to ECU storage"}
+          </span>
+        ),
+        onClick: () => { void handleAlphaGhostSaveTune(); },
+      });
+    }
+
+    if (alphaGhostSaveProgress && alphaGhostSaveProgress.stage !== "complete") {
+      items.push({
+        id: "alphaghost-save-progress",
+        content: (
+          <span style={{ display: "flex", alignItems: "center", gap: "6px", color: "var(--primary)" }}>
+            <Loader2 size={14} className="spin" aria-hidden />
+            {alphaGhostSaveProgress.message} ({alphaGhostSaveProgress.percent}%)
+          </span>
+        ),
+      });
+    }
+
     items.push({
       id: "logging",
       content: <LoggingIndicator isLogging={isLogging} duration={logDuration} />,
@@ -1744,7 +2124,7 @@ function AppContent() {
     });
 
     return items;
-  }, [status.state, statusBarChannels, isLogging, logDuration, syncStatus]);
+  }, [status.state, statusBarChannels, isLogging, logDuration, syncStatus, alphaGhostStorageState, alphaGhostSaveProgress, handleAlphaGhostSaveTune]);
 
   const connectionPhase: ConnectionPhase = useMemo(() => {
     if (signatureMismatchOpen && status.state === "Connected") {
@@ -1837,6 +2217,38 @@ function AppContent() {
         onAgentPanelPopOut={handleAgentPopOut}
         realtimeChannels={statusBarChannels}
         channelInfoMap={channelInfoMap}
+        dimContent={alphaGhostReconnecting}
+        topBanner={
+          (alphaGhostReconnecting || alphaGhostDefaultPwInUse) ? (
+            <>
+              {alphaGhostReconnecting && (
+                <div className="alphaghost-banner alphaghost-banner--reconnecting" role="status">
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    <Loader2 size={15} className="spin" aria-hidden />
+                    <strong>Reconnecting to alphaGhost ECU…</strong> Gauges are paused while the link recovers.
+                  </span>
+                </div>
+              )}
+              {alphaGhostDefaultPwInUse && (
+                <div className="alphaghost-banner alphaghost-banner--warning" role="alert">
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    <AlertTriangle size={15} aria-hidden />
+                    <span>
+                      <strong>Default ECU password in use:</strong> Change the default <code>alphax</code> password to protect this ECU.
+                    </span>
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setAlphaGhostChangePasswordOpen(true)}
+                  >
+                    Change password…
+                  </Button>
+                </div>
+              )}
+            </>
+          ) : undefined
+        }
       >
         <ErrorBoundary>
           <TabContentRouter
@@ -1916,6 +2328,36 @@ function AppContent() {
         setTcpHost={setTcpHost}
         tcpPort={tcpPort}
         setTcpPort={setTcpPort}
+        alphaGhostNativeEnabled={alphaGhostNativeEnabled}
+        setAlphaGhostNativeEnabled={setAlphaGhostNativeEnabled}
+        onConnectAlphaGhost={connectAlphaGhost}
+        alphaGhostAuthState={alphaGhostAuthState}
+        onSubmitAlphaGhostPassword={submitAlphaGhostPassword}
+        onConfirmAlphaGhostUnprotected={confirmAlphaGhostUnprotected}
+        onCancelAlphaGhostAuth={cancelAlphaGhostAuth}
+        alphaGhostChangePasswordOpen={alphaGhostChangePasswordOpen}
+        setAlphaGhostChangePasswordOpen={setAlphaGhostChangePasswordOpen}
+        onAlphaGhostPasswordChanged={() => {
+          setAlphaGhostDefaultPwInUse(false);
+          showToast("ECU password updated", "success");
+        }}
+        alphaGhostTuneRevertState={alphaGhostTuneRevertState}
+        onResolveAlphaGhostTuneRevert={async (resendLocal) => {
+          await invoke("resolve_alphaghost_tune_revert", { resendLocal });
+          showToast(
+            resendLocal ? "Resent local tune changes to ECU" : "Loaded tune from ECU",
+            "success"
+          );
+        }}
+        onCloseAlphaGhostTuneRevert={() =>
+          setAlphaGhostTuneRevertState({ open: false, ecuCrc: 0, localCrc: 0 })
+        }
+        alphaGhostVppPromptOpen={alphaGhostVppPromptOpen}
+        onConfirmAlphaGhostVpp={async () => {
+          setAlphaGhostVppPromptOpen(false);
+          await runAlphaGhostSaveTune(true);
+        }}
+        onCancelAlphaGhostVpp={() => setAlphaGhostVppPromptOpen(false)}
         setSelectedPort={setSelectedPort}
         handleBaudChange={handleBaudChange}
         handleTimeoutChange={handleTimeoutChange}

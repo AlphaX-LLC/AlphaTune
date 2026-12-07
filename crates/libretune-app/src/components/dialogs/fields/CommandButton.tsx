@@ -76,6 +76,17 @@ export function CommandButton({
 
     setIsExecuting(true);
     try {
+      if (comp.command === 'cmdSaveTune') {
+        const detail: { handled: boolean; promise?: Promise<void> } = { handled: false };
+        window.dispatchEvent(new CustomEvent('alphaghost:save-tune-request', { detail }));
+        if (detail.handled) {
+          if (detail.promise) {
+            await detail.promise;
+          }
+          return;
+        }
+      }
+
       // Add a client-side timeout so UI doesn't stay stuck on "Executing..." forever
       const timeoutMs = 20000; // 20 seconds
       await Promise.race([

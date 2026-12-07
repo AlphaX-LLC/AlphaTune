@@ -74,6 +74,39 @@
   color: var(--error);
 }
 
+.toolbar-alphaghost-save-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all var(--transition-fast);
+}
+
+.toolbar-alphaghost-save-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--primary);
+}
+
+.toolbar-alphaghost-save-btn--dirty {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.7);
+  color: var(--warning, #f59e0b);
+}
+
+.toolbar-alphaghost-save-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 .toolbar-button:disabled {
   color: var(--text-disabled);
   cursor: not-allowed;

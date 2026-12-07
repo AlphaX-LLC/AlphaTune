@@ -95,6 +95,36 @@ fn choose<'a>(loggers: &'a [DiagnosticLogger], want: Option<&str>) -> Option<&'a
     }
 }
 
+/// Send a logger control command (`startCommand` / `stopCommand`).
+///
+/// Modern `msEnvelope_1.0` / alphaGhost ECUs reply with a 7-byte framed `0x00`
+/// ACK packet to `~LH`/`~LJ`/`~Lh`/`~Lj`; sending with `send_raw_bytes` leaves
+/// that ACK in the RX buffer and desynchronizes `~T` and subsequent `O` polls.
+fn send_logger_control(
+    conn: &mut libretune_core::protocol::Connection,
+    cmd: &[u8],
+    modern: bool,
+    timeout: std::time::Duration,
+) -> Result<(), String> {
+    if cmd.is_empty() {
+        return Ok(());
+    }
+    if modern {
+        let reply = conn
+            .send_raw_bytes_with_response(cmd, timeout)
+            .map_err(|e| e.to_string())?;
+        if let Some(&first) = reply.first() {
+            let code = libretune_core::protocol::ResponseCode::from_byte(first);
+            if code.is_error() {
+                return Err(format!("ECU status 0x{first:02x} ({})", code.message()));
+            }
+        }
+        Ok(())
+    } else {
+        conn.send_raw_bytes(cmd).map_err(|e| e.to_string())
+    }
+}
+
 /// Start a capture and keep reading until `stop_tooth_capture` is called.
 ///
 /// Records are emitted in batches on the `tooth-log-records` event as they
@@ -177,7 +207,9 @@ async fn run_capture(
         record_len = logger.record_len,
         "tooth capture starting"
     );
-    conn.send_raw_bytes(&start_cmd)
+    let modern = conn.is_modern_protocol();
+    let ack_timeout = std::time::Duration::from_millis(500);
+    send_logger_control(conn, &start_cmd, modern, ack_timeout)
         .map_err(|e| format!("Failed to start '{}': {e}", logger.name))?;
 
     let timeout = std::time::Duration::from_millis(logger.data_read_timeout_ms.max(500));
@@ -224,6 +256,21 @@ async fn run_capture(
                 break;
             }
         };
+        if modern
+            && !payload.is_empty()
+            && payload.len() < logger.header_len + logger.record_len + logger.footer_len
+        {
+            let code = libretune_core::protocol::ResponseCode::from_byte(payload[0]);
+            if code.is_error() {
+                note = Some(format!(
+                    "ECU returned error status 0x{:02x} ({}) on '{}'",
+                    payload[0],
+                    code.message(),
+                    logger.name
+                ));
+                break;
+            }
+        }
         reads += 1;
 
         let n = logger.record_count(payload.len());
@@ -299,7 +346,7 @@ async fn run_capture(
         let _ = app.emit("tooth-log-records", &batch);
     }
     if !stop_cmd.is_empty() {
-        let _ = conn.send_raw_bytes(&stop_cmd);
+        let _ = send_logger_control(conn, &stop_cmd, modern, ack_timeout);
     }
     tracing::info!(records, reads, "tooth capture finished");
 
@@ -321,4 +368,139 @@ pub async fn list_diagnostic_loggers(
     let def_guard = state.definition.lock().await;
     let def = def_guard.as_ref().ok_or("Definition not loaded")?;
     Ok(def.diagnostic_loggers.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use libretune_core::ini::{Endianness, ProtocolSettings};
+    use libretune_core::protocol::{
+        CommunicationChannel, Connection, ConnectionConfig, Packet,
+    };
+    use std::collections::VecDeque;
+    use std::io::{self, Read, Write};
+    use std::sync::{Arc, Mutex};
+
+    struct ScriptedChannel {
+        rx: Arc<Mutex<VecDeque<u8>>>,
+        tx_frames: Arc<Mutex<Vec<Vec<u8>>>>,
+    }
+
+    impl ScriptedChannel {
+        fn new(responses: Vec<Vec<u8>>) -> (Self, Arc<Mutex<VecDeque<u8>>>, Arc<Mutex<Vec<Vec<u8>>>>) {
+            let mut buf = VecDeque::new();
+            for frame in responses {
+                buf.extend(frame);
+            }
+            let rx = Arc::new(Mutex::new(buf));
+            let tx_frames = Arc::new(Mutex::new(Vec::new()));
+            (
+                Self {
+                    rx: Arc::clone(&rx),
+                    tx_frames: Arc::clone(&tx_frames),
+                },
+                rx,
+                tx_frames,
+            )
+        }
+    }
+
+    impl Read for ScriptedChannel {
+        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+            let mut rx = self.rx.lock().unwrap();
+            if rx.is_empty() {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "empty"));
+            }
+            let n = out.len().min(rx.len());
+            for byte in out.iter_mut().take(n) {
+                *byte = rx.pop_front().unwrap();
+            }
+            Ok(n)
+        }
+    }
+
+    impl Write for ScriptedChannel {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.tx_frames.lock().unwrap().push(buf.to_vec());
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl CommunicationChannel for ScriptedChannel {
+        fn set_timeout(&mut self, _timeout: std::time::Duration) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn clear_input_buffer(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn clear_output_buffer(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn try_clone(&self) -> io::Result<Box<dyn CommunicationChannel>> {
+            Ok(Box::new(Self {
+                rx: Arc::clone(&self.rx),
+                tx_frames: Arc::clone(&self.tx_frames),
+            }))
+        }
+
+        fn bytes_to_read(&mut self) -> io::Result<u32> {
+            Ok(self.rx.lock().unwrap().len() as u32)
+        }
+    }
+
+    fn modern_conn_with_replies(replies: Vec<Vec<u8>>) -> (Connection, Arc<Mutex<VecDeque<u8>>>) {
+        let mut proto = ProtocolSettings::default();
+        proto.message_envelope_format = Some("msEnvelope_1.0".to_string());
+        proto.query_command = "S".to_string();
+        let mut conn = Connection::with_protocol(ConnectionConfig::default(), proto, Endianness::Big);
+        // Handshake sends `S`, then we run logger commands.
+        let mut all_replies = vec![Packet::new(b"\x00alphaGhost.gamma.2026.12.06.sh7055.1".to_vec()).to_bytes()];
+        all_replies.extend(replies);
+        let (chan, rx, _) = ScriptedChannel::new(all_replies);
+        conn.connect_with_channel(Box::new(chan)).unwrap();
+        (conn, rx)
+    }
+
+    #[test]
+    fn logger_control_drains_modern_ack_before_subsequent_poll() {
+        let ack_start = Packet::new(vec![0x00]).to_bytes();
+        let tooth_reply = Packet::new(vec![0x00, 0x00, 0x00, 0x04, 0x94]).to_bytes();
+        let ack_stop = Packet::new(vec![0x00]).to_bytes();
+        let och_reply = Packet::new(vec![0x00, 0xAA, 0xBB]).to_bytes();
+
+        assert_eq!(ack_start.len(), 7);
+        assert_eq!(ack_stop.len(), 7);
+
+        let (mut conn, rx) = modern_conn_with_replies(vec![ack_start, tooth_reply, ack_stop, och_reply]);
+        assert!(conn.is_modern_protocol());
+
+        send_logger_control(&mut conn, b"~LH", true, std::time::Duration::from_millis(500)).unwrap();
+        let tooth = conn
+            .send_raw_bytes_with_response(b"~T", std::time::Duration::from_millis(500))
+            .unwrap();
+        assert_eq!(tooth, vec![0x00, 0x00, 0x04, 0x94]);
+
+        send_logger_control(&mut conn, b"~Lh", true, std::time::Duration::from_millis(500)).unwrap();
+        let och = conn
+            .send_raw_bytes_with_response(b"O", std::time::Duration::from_millis(500))
+            .unwrap();
+        assert_eq!(och, vec![0xAA, 0xBB]);
+        assert!(rx.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn logger_control_surfaces_nonzero_status_error() {
+        let err_reply = Packet::new(vec![0x90]).to_bytes();
+        let (mut conn, _) = modern_conn_with_replies(vec![err_reply]);
+        let err = send_logger_control(&mut conn, b"~LH", true, std::time::Duration::from_millis(500))
+            .expect_err("non-zero status must fail");
+        assert!(err.contains("0x90"));
+    }
 }

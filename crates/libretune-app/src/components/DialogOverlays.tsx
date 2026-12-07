@@ -9,7 +9,13 @@ import {
   ConnectionDialog,
   Tab,
   type PortDetail,
+  type ConnectionModeType,
+  type AlphaGhostConnectParams,
 } from "./tuner-ui";
+import { Dialog, Button } from "./common";
+import AlphaGhostAuthModal, { type AlphaGhostAuthMode } from "./dialogs/AlphaGhostAuthModal";
+import AlphaGhostChangePasswordDialog from "./dialogs/AlphaGhostChangePasswordDialog";
+import AlphaGhostTuneRevertModal from "./dialogs/AlphaGhostTuneRevertModal";
 import HelpViewer, { HelpTopicData } from "./dialogs/HelpViewer";
 import UserManualViewer from "./dialogs/UserManualViewer";
 import SignatureMismatchDialog, { SignatureMismatchInfo } from "./dialogs/SignatureMismatchDialog";
@@ -102,12 +108,41 @@ export interface DialogOverlaysProps {
   selectedPort: string;
   baudRate: number;
   timeoutMs: number;
-  connectionType: 'Serial' | 'Tcp';
-  setConnectionType: (v: 'Serial' | 'Tcp') => void;
+  connectionType: ConnectionModeType;
+  setConnectionType: (v: ConnectionModeType) => void;
   tcpHost: string;
   setTcpHost: (v: string) => void;
   tcpPort: number;
   setTcpPort: (v: number) => void;
+  alphaGhostNativeEnabled: boolean;
+  setAlphaGhostNativeEnabled: (v: boolean) => void;
+  onConnectAlphaGhost: (params: AlphaGhostConnectParams) => void;
+  alphaGhostAuthState: {
+    open: boolean;
+    mode: AlphaGhostAuthMode;
+    target: string;
+    protoVer?: number;
+    attemptsLeft: number;
+    warning: string | null;
+    errorMessage: string | null;
+    submitting: boolean;
+  };
+  onSubmitAlphaGhostPassword: (password: string, remember: boolean) => Promise<void>;
+  onConfirmAlphaGhostUnprotected: () => Promise<void>;
+  onCancelAlphaGhostAuth: () => Promise<void>;
+  alphaGhostChangePasswordOpen: boolean;
+  setAlphaGhostChangePasswordOpen: (v: boolean) => void;
+  onAlphaGhostPasswordChanged: () => void;
+  alphaGhostTuneRevertState: {
+    open: boolean;
+    ecuCrc: number;
+    localCrc: number;
+  };
+  onResolveAlphaGhostTuneRevert: (resendLocal: boolean) => Promise<void>;
+  onCloseAlphaGhostTuneRevert: () => void;
+  alphaGhostVppPromptOpen: boolean;
+  onConfirmAlphaGhostVpp: () => Promise<void>;
+  onCancelAlphaGhostVpp: () => void;
   setSelectedPort: (v: string) => void;
   handleBaudChange: (v: number) => void;
   handleTimeoutChange: (v: number) => void;
@@ -233,6 +268,11 @@ export function DialogOverlays(props: DialogOverlaysProps) {
     connectionDialogOpen, setConnectionDialogOpen,
     ports, portDetails, selectedPort, baudRate, timeoutMs, connectionType, setConnectionType,
     tcpHost, setTcpHost, tcpPort, setTcpPort, setSelectedPort,
+    alphaGhostNativeEnabled, setAlphaGhostNativeEnabled, onConnectAlphaGhost,
+    alphaGhostAuthState, onSubmitAlphaGhostPassword, onConfirmAlphaGhostUnprotected, onCancelAlphaGhostAuth,
+    alphaGhostChangePasswordOpen, setAlphaGhostChangePasswordOpen, onAlphaGhostPasswordChanged,
+    alphaGhostTuneRevertState, onResolveAlphaGhostTuneRevert, onCloseAlphaGhostTuneRevert,
+    alphaGhostVppPromptOpen, onConfirmAlphaGhostVpp, onCancelAlphaGhostVpp,
     handleBaudChange, handleTimeoutChange, connect, disconnect, refreshPorts,
     connecting, syncing, syncProgress, lastSerialPort, connectionPhase,
     iniDefaults, applyIniDefaults,
@@ -311,6 +351,7 @@ export function DialogOverlays(props: DialogOverlaysProps) {
           if (settings.demoMode !== undefined) setStatus(s => ({ ...s, demo_mode: settings.demoMode }));
           if (settings.statusBarChannels !== undefined) setStatusBarChannels(settings.statusBarChannels);
           if (settings.runtimePacketMode) setDefaultRuntimePacketMode(settings.runtimePacketMode);
+          if (settings.alphaGhostNativeEnabled !== undefined) setAlphaGhostNativeEnabled(settings.alphaGhostNativeEnabled);
         }}
       />
       {mathChannelsDialogOpen && (
@@ -335,6 +376,8 @@ export function DialogOverlays(props: DialogOverlaysProps) {
         onTcpHostChange={setTcpHost}
         tcpPort={tcpPort}
         onTcpPortChange={setTcpPort}
+        alphaGhostNativeEnabled={alphaGhostNativeEnabled}
+        onConnectAlphaGhost={onConnectAlphaGhost}
         connected={status.state === "Connected"}
         connecting={connecting || syncing}
         autoConnectEnabled={!!currentProject?.connection.auto_connect}
@@ -529,6 +572,51 @@ export function DialogOverlays(props: DialogOverlaysProps) {
         </div>
       )}
       <ControllerCommandDialog />
+      <AlphaGhostAuthModal
+        open={alphaGhostAuthState.open}
+        mode={alphaGhostAuthState.mode}
+        target={alphaGhostAuthState.target}
+        protoVer={alphaGhostAuthState.protoVer}
+        attemptsLeft={alphaGhostAuthState.attemptsLeft}
+        warning={alphaGhostAuthState.warning}
+        errorMessage={alphaGhostAuthState.errorMessage}
+        submitting={alphaGhostAuthState.submitting}
+        onSubmitPassword={onSubmitAlphaGhostPassword}
+        onConfirmUnprotected={onConfirmAlphaGhostUnprotected}
+        onCancel={onCancelAlphaGhostAuth}
+      />
+      <AlphaGhostChangePasswordDialog
+        open={alphaGhostChangePasswordOpen}
+        onClose={() => setAlphaGhostChangePasswordOpen(false)}
+        onSuccess={onAlphaGhostPasswordChanged}
+      />
+      <AlphaGhostTuneRevertModal
+        open={alphaGhostTuneRevertState.open}
+        ecuCrc={alphaGhostTuneRevertState.ecuCrc}
+        localCrc={alphaGhostTuneRevertState.localCrc}
+        onResolve={onResolveAlphaGhostTuneRevert}
+        onClose={onCloseAlphaGhostTuneRevert}
+      />
+      <Dialog
+        open={alphaGhostVppPromptOpen}
+        onClose={onCancelAlphaGhostVpp}
+        title="Confirm H8/539F Flash Voltage (VPP)"
+        size="sm"
+      >
+        <Dialog.Body>
+          <p style={{ margin: 0 }}>
+            Saving tune storage on Mitsubishi H8/539F drives <strong>18.0 V VPP</strong> on the
+            OpenPort 2.0 flash wire (pin 79) and pulls OBD pin 1 to ground. Confirm the flash
+            harness is connected and the engine is stopped before continuing.
+          </p>
+        </Dialog.Body>
+        <Dialog.Footer>
+          <Button variant="secondary" onClick={onCancelAlphaGhostVpp}>Cancel</Button>
+          <Button variant="primary" onClick={() => void onConfirmAlphaGhostVpp()}>
+            Confirm 18 V &amp; Save Tune
+          </Button>
+        </Dialog.Footer>
+      </Dialog>
     </>
   );
 }
