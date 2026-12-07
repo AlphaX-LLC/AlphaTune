@@ -21,6 +21,8 @@ pub enum EcuType {
     MS3,
     /// Apexi Power FC
     PowerFC,
+    /// alphaGhost ECU firmware (K-line / CAN Speeduino-derived multi-MCU firmware)
+    AlphaGhost,
     /// Unknown or unsupported ECU type
     Unknown,
 }
@@ -37,6 +39,11 @@ impl EcuType {
     pub fn detect(signature: &str, filename: Option<&str>) -> Self {
         let sig_lower = signature.to_lowercase();
         let filename_lower = filename.map(|f| f.to_lowercase());
+
+        // Check for alphaGhost first (before Speeduino/rusEFI/etc.)
+        if sig_lower.starts_with("alphaghost.") {
+            return EcuType::AlphaGhost;
+        }
 
         // Check for FOME first (it also contains "rusefi")
         if sig_lower.contains("fome") || filename_lower.as_ref().is_some_and(|f| f.contains("fome"))
@@ -91,6 +98,11 @@ impl EcuType {
         matches!(self, EcuType::FOME)
     }
 
+    /// Check if this is an alphaGhost ECU
+    pub fn is_alphaghost(&self) -> bool {
+        matches!(self, EcuType::AlphaGhost)
+    }
+
     /// Get display name for the ECU type
     pub fn display_name(&self) -> &'static str {
         match self {
@@ -101,6 +113,7 @@ impl EcuType {
             EcuType::MS2 => "MegaSquirt 2",
             EcuType::MS3 => "MegaSquirt 3",
             EcuType::PowerFC => "Apexi Power FC",
+            EcuType::AlphaGhost => "alphaGhost",
             EcuType::Unknown => "Unknown",
         }
     }
@@ -1254,6 +1267,24 @@ mod tests {
             EcuType::EpicEFI
         );
         assert!(EcuType::EpicEFI.supports_console());
+    }
+
+    #[test]
+    fn detect_alphaghost_first_even_with_speeduino_filename() {
+        let ecu = EcuType::detect(
+            "alphaGhost.gamma.2026.12.06.sh7055.2584195076",
+            Some("speeduino_sh7055.ini"),
+        );
+        assert_eq!(ecu, EcuType::AlphaGhost);
+        assert!(ecu.is_alphaghost());
+        assert_eq!(ecu.display_name(), "alphaGhost");
+        assert!(!ecu.supports_console());
+
+        // Case-insensitive signature prefix
+        assert_eq!(
+            EcuType::detect("ALPHAGHOST.beta.2026.12.06.mitsu_h8539.12345", None),
+            EcuType::AlphaGhost
+        );
     }
 
     #[test]

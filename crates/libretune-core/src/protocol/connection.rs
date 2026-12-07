@@ -527,7 +527,8 @@ impl Connection {
 
     /// Set protocol settings after connection (for signature matching)
     pub fn set_protocol(&mut self, protocol: ProtocolSettings, endianness: Endianness) {
-        self.use_modern_protocol = protocol.uses_modern_protocol();
+        self.use_modern_protocol =
+            protocol.uses_modern_protocol() || self.ecu_type == EcuType::AlphaGhost;
         // Use LE command parameters when INI specifies little-endian (rusEFI/epicEFI/FOME).
         self.command_builder = CommandBuilder::new(endianness == Endianness::Little);
         self.endianness = endianness;
@@ -536,9 +537,13 @@ impl Connection {
     }
 
     /// Set the detected ECU type (called after the INI is loaded, Issue #71).
-    /// Drives conservative runtime-command selection for Speeduino/MS2/MS3.
+    /// Drives conservative runtime-command selection for Speeduino/MS2/MS3, and
+    /// locks alphaGhost onto the modern msEnvelope_1.0 protocol.
     pub fn set_ecu_type(&mut self, ecu_type: EcuType) {
         self.ecu_type = ecu_type;
+        if ecu_type == EcuType::AlphaGhost {
+            self.use_modern_protocol = true;
+        }
     }
 
     /// Get the detected ECU type.
@@ -825,12 +830,13 @@ impl Connection {
             .map(|p| p.query_command.clone())
             .unwrap_or_else(|| "S".to_string());
 
-        // Check if INI specifies modern CRC protocol
+        // Check if INI specifies modern CRC protocol (alphaGhost always uses msEnvelope_1.0)
         let ini_uses_modern = self
             .protocol_settings
             .as_ref()
             .map(|p| p.uses_modern_protocol())
-            .unwrap_or(false);
+            .unwrap_or(false)
+            || self.ecu_type == EcuType::AlphaGhost;
 
         tracing::debug!(
             "handshake: query_cmd = {:?}, ini_uses_modern = {}",
@@ -903,8 +909,14 @@ impl Connection {
                 }
             }
             // Neither order worked — restore the declared order for any later
-            // attempts and fall through to legacy.
+            // attempts and fall through to legacy (except alphaGhost, which
+            // speaks msEnvelope_1.0 exclusively).
             self.envelope_order = first_order;
+            if self.ecu_type == EcuType::AlphaGhost {
+                return Err(ProtocolError::ConnectionFailed(
+                    "alphaGhost CRC handshake failed (legacy fallback disabled)".to_string(),
+                ));
+            }
             tracing::debug!("handshake: CRC protocol failed in both byte orders, trying legacy");
         }
 
@@ -1439,6 +1451,22 @@ impl Connection {
             );
         }
 
+        // alphaGhost always speaks modern msEnvelope_1.0 and reads realtime
+        // data via ochGetCommand (e.g. `O%2o%2c`); never fall through to
+        // Speeduino Burst or rusEFI's default-burst fallback.
+        if self.ecu_type == EcuType::AlphaGhost {
+            if let Some(och) = och_cmd_opt.clone() {
+                return (
+                    RuntimeFetch::OCH(och),
+                    "auto: OCH (alphaGhost modern protocol)".to_string(),
+                );
+            }
+            return (
+                RuntimeFetch::Burst(burst_cmd),
+                "auto: Burst fallback (alphaGhost, no ochGetCommand)".to_string(),
+            );
+        }
+
         // === Auto mode ===
         //
         // For Speeduino / MS2 / MS3 (big-endian, classic MegaSquirt lineage),
@@ -1681,8 +1709,12 @@ impl Connection {
     }
 
     /// Get page identifier for a page index (used in protocol commands)
-    /// Returns the 16-bit page identifier from INI, or page index if not defined
+    /// Returns the 16-bit page identifier from INI, or page index if not defined.
+    /// alphaGhost uses a single flat page 0.
     fn get_page_identifier(&self, page_index: u8) -> u16 {
+        if self.ecu_type == EcuType::AlphaGhost {
+            return 0;
+        }
         self.protocol_settings
             .as_ref()
             .and_then(|p| p.page_identifiers.get(page_index as usize))
@@ -2448,7 +2480,13 @@ impl Connection {
         // rather than corrupt their command stream.
         match self.ecu_type {
             EcuType::Speeduino | EcuType::Unknown => {}
-            other => {
+            other @ (EcuType::AlphaGhost
+            | EcuType::RusEFI
+            | EcuType::FOME
+            | EcuType::EpicEFI
+            | EcuType::MS2
+            | EcuType::MS3
+            | EcuType::PowerFC) => {
                 return Err(ProtocolError::ProtocolError(format!(
                     "sensor calibration write is only implemented for \
                      Speeduino (connected ECU type: {:?})",
@@ -4381,5 +4419,26 @@ mod page_crc_tests {
             msg.contains("crc32CheckCommand") && msg.contains('3'),
             "error should name the missing command and the page: {msg}"
         );
+    }
+
+    #[test]
+    fn alphaghost_uses_modern_och_and_flat_page_zero() {
+        let mut conn = Connection::new(ConnectionConfig::default());
+        conn.set_ecu_type(EcuType::AlphaGhost);
+        assert!(conn.is_modern_protocol());
+
+        let mut proto = ProtocolSettings::default();
+        proto.och_get_command = Some("O%2o%2c".to_string());
+        proto.burst_get_command = Some("A".to_string());
+        conn.set_protocol(proto, Endianness::Big);
+
+        let (choice, reason) = conn.choose_runtime_command();
+        match choice {
+            RuntimeFetch::OCH(cmd) => assert_eq!(cmd, "O%2o%2c"),
+            other => panic!("AlphaGhost must choose OCH, got {:?}", other),
+        }
+        assert!(reason.contains("alphaGhost"), "reason: {reason}");
+        assert_eq!(conn.get_page_identifier(0), 0);
+        assert_eq!(conn.get_page_identifier(1), 0);
     }
 }

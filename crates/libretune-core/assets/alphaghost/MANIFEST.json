@@ -1,0 +1,18 @@
+{
+  "source_repo": "alphaGhost",
+  "source_commit": "130cd188397de530254893f35dcfaa97986daa58",
+  "files": [
+    {
+      "source_path": "tools/openport/kernel/kernel_FFFF7000.bin",
+      "dest_path": "crates/libretune-core/assets/alphaghost/kernel_FFFF7000.bin",
+      "sha256": "a2a0e3f849930d6f167588524d5272e11bb8c974695d1dd8b8c12dc8be350bf5",
+      "size_bytes": 4100
+    },
+    {
+      "source_path": "boards/h8/mitsu_h8539/build/loader.bin",
+      "dest_path": "crates/libretune-core/assets/alphaghost/loader.bin",
+      "sha256": "ed2b3c0ca5a12bb31f4e959ef9b662c52fe48fef01548c87b9c00621b3729ea1",
+      "size_bytes": 1996
+    }
+  ]
+}

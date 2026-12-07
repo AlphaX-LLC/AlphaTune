@@ -213,6 +213,11 @@ fn parse_ini_internal(content: &str, ctx: &mut IncludeContext) -> Result<EcuDefi
             line.push_str(lines[i].trim());
         }
 
+        // Inspect comment lines for `;@alphaGhost.<key> = <value>` before stripping `;`.
+        if condition_stack.iter().all(|&c| c) {
+            parse_alphaghost_comment_tag(&mut definition, &line);
+        }
+
         let line = strip_comment(&line);
         let line = line.trim();
 
@@ -726,6 +731,9 @@ fn merge_definitions(target: &mut EcuDefinition, source: EcuDefinition) {
     if !source.signature.is_empty() {
         target.signature = source.signature;
     }
+    if source.alphaghost_auth_pepper.is_some() {
+        target.alphaghost_auth_pepper = source.alphaghost_auth_pepper;
+    }
     if !source.query_command.is_empty() {
         target.query_command = source.query_command;
     }
@@ -762,6 +770,35 @@ fn merge_definitions(target: &mut EcuDefinition, source: EcuDefinition) {
 /// Strip comments from a line (everything after ';')
 /// Note: '#' is handled at the line level for preprocessor directives
 /// Special case: Don't strip semicolons in field names before '=' (for help text syntax)
+fn parse_alphaghost_comment_tag(definition: &mut EcuDefinition, line: &str) {
+    let Some(rest) = line.trim_start().strip_prefix(";@alphaGhost.") else {
+        return;
+    };
+    let Some((key, raw_val)) = rest.split_once('=') else {
+        return;
+    };
+    let key = key.trim();
+    let val = raw_val.split(';').next().unwrap_or("").trim();
+    if key == "authPepper" {
+        if let Some(pepper) = parse_hex_16(val) {
+            definition.alphaghost_auth_pepper = Some(pepper);
+        } else {
+            tracing::warn!("Ignoring malformed @alphaGhost.authPepper tag in INI");
+        }
+    }
+}
+
+fn parse_hex_16(hex: &str) -> Option<[u8; 16]> {
+    if hex.len() != 32 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut out = [0u8; 16];
+    for (idx, chunk) in out.iter_mut().enumerate() {
+        *chunk = u8::from_str_radix(&hex[idx * 2..idx * 2 + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
 fn strip_comment(line: &str) -> String {
     // A line whose first non-whitespace character is ';' is a comment in its
     // entirety, including commented-out properties like ";name = value".
@@ -5774,5 +5811,79 @@ mod analysis_filter_tests {
         assert!(parse(r#"f, "F", coolant, <, 1, , 1"#).user_adjustable);
         assert!(parse(r#"f, "F", coolant, <, 1, , yes"#).user_adjustable);
         assert!(parse(r#"f, "F", coolant, <, 1, , true ; adjustable"#).user_adjustable);
+    }
+}
+
+#[cfg(test)]
+mod alphaghost_tag_tests {
+    use super::*;
+
+    #[test]
+    fn parses_valid_32_hex_pepper_tag_and_alphaghost_ecu_type() {
+        let ini = concat!(
+            "[MegaTune]\n",
+            "queryCommand = \"S\"\n",
+            "signature = \"alphaGhost.gamma.2026.12.06.sh7055.2584195076\"\n",
+            ";@alphaGhost.authPepper = 00112233445566778899aabbccddeeff\n",
+            "[Constants]\n",
+            "endianness = big\n",
+            "nPages = 1\n",
+            "pageSize = 256\n",
+        );
+        let def = parse_ini(ini).expect("parses");
+        assert_eq!(def.ecu_type, EcuType::AlphaGhost);
+        assert_eq!(
+            def.alphaghost_auth_pepper,
+            Some([
+                0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc,
+                0xdd, 0xee, 0xff
+            ])
+        );
+    }
+
+    #[test]
+    fn parses_uppercase_hex_pepper_tag_with_trailing_comment() {
+        let ini = concat!(
+            "[MegaTune]\n",
+            "signature = \"alphaGhost.beta.2026.12.06.mitsu_h8539.123456\"\n",
+            "   ;@alphaGhost.authPepper = 0F1E2D3C4B5A69788796A5B4C3D2E1F0 ; public pepper\n",
+        );
+        let def = parse_ini(ini).expect("parses");
+        assert_eq!(
+            def.alphaghost_auth_pepper,
+            Some([
+                0x0F, 0x1E, 0x2D, 0x3C, 0x4B, 0x5A, 0x69, 0x78, 0x87, 0x96, 0xA5, 0xB4, 0xC3,
+                0xD2, 0xE1, 0xF0
+            ])
+        );
+    }
+
+    #[test]
+    fn malformed_pepper_tags_yield_none_without_failing_parse() {
+        for bad in [
+            ";@alphaGhost.authPepper = 001122\n",
+            ";@alphaGhost.authPepper = 00112233445566778899aabbccddeeff00\n",
+            ";@alphaGhost.authPepper = zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n",
+            ";@alphaGhost.authPepper =\n",
+        ] {
+            let ini = format!(
+                "[MegaTune]\nsignature = \"alphaGhost.gamma.2026.12.06.sh7055.1\"\n{bad}"
+            );
+            let def = parse_ini(&ini).expect("malformed tag should not abort parse");
+            assert_eq!(def.ecu_type, EcuType::AlphaGhost);
+            assert_eq!(def.alphaghost_auth_pepper, None, "for tag: {bad}");
+        }
+    }
+
+    #[test]
+    fn missing_pepper_tag_leaves_none_and_regular_inis_unaffected() {
+        let ini = concat!(
+            "[MegaTune]\n",
+            "signature = \"speeduino 202501\"\n",
+            "; normal comment\n",
+        );
+        let def = parse_ini(ini).expect("parses");
+        assert_eq!(def.ecu_type, EcuType::Speeduino);
+        assert_eq!(def.alphaghost_auth_pepper, None);
     }
 }

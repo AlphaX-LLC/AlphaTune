@@ -107,6 +107,28 @@ impl DiagnosticLogger {
             .saturating_sub(self.footer_len)
             / self.record_len
     }
+
+    /// Decode a framed diagnostic logger reply payload whose leading byte is
+    /// the msEnvelope_1.0 status code (`0x00` = OK, non-zero = error code),
+    /// skipping empty (all-zero) records.
+    pub fn decode_framed_payload(&self, payload: &[u8]) -> Result<Vec<Vec<(String, f64)>>, u8> {
+        let Some((&status, body)) = payload.split_first() else {
+            return Ok(Vec::new());
+        };
+        if status != 0 {
+            return Err(status);
+        }
+        let n = self.record_count(body.len());
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            let off = self.header_len + i * self.record_len;
+            let rec = &body[off..off + self.record_len];
+            if !self.is_empty_record(rec) {
+                out.push(self.decode(rec));
+            }
+        }
+        Ok(out)
+    }
 }
 
 /// Read `bit_count` bits starting at `start_bit`, little-endian within the record.
@@ -429,5 +451,81 @@ mod tests {
             l[0].decode(&[0x01, 0x02]).is_empty(),
             "2 bytes cannot hold 32 bits"
         );
+    }
+
+    /// alphaGhost uses `~LH`/`~Lh`/`~T` and `~LJ`/`~Lj`/`~T` with msEnvelope_1.0
+    /// framing: a leading `0x00` status byte followed by 4-byte BE tooth times
+    /// or 5-byte composite records (`4-byte BE time + 1-byte status`).
+    #[test]
+    fn alphaghost_framed_tooth_and_composite_records_decode_correctly() {
+        const ALPHAGHOST_LOGGER: &str = r#"
+    loggerDef = tooth, "Tooth Logger", tooth
+       startCommand = "~LH"
+       stopCommand = "~Lh"
+       dataReadCommand = "~T"
+       dataReadTimeout = 5000
+       continuousRead = true
+       dataReadyCondition = { toothLog1Ready == 1 }
+       recordDef = 0, 0, 4
+       recordField = toothTime, "ToothTime", 0, 32, 1.0, "uS"
+
+    loggerDef = compositeLogger, "Composite Logger", composite
+        startCommand = "~LJ"
+        stopCommand = "~Lj"
+        dataReadCommand = "~T"
+        dataReadTimeout = 5000
+        dataReadyCondition = { toothLog1Ready == 1 }
+        continuousRead = true
+        recordDef = 0, 0, 5
+        recordField = priLevel, "PriLevel", 0, 1, 1.0, "Flag"
+        recordField = secLevel, "SecLevel", 1, 1, 1.0, "Flag"
+        recordField = ThirdLevel, "ThirdLevel", 2, 1, 1.0, "Flag"
+        recordField = trigger, "Trigger", 3, 1, 1.0, "Flag"
+        recordField = sync, "Sync", 4, 1, 1.0, "Flag"
+        recordField = cycle, "Cycle", 5, 1, 1.0, "Flag"
+        recordField = refTime, "RefTime", 8, 32, 0.001, "ms"
+"#;
+        let loggers = parse_logger_definitions(&ALPHAGHOST_LOGGER.lines().collect::<Vec<_>>());
+        assert_eq!(loggers.len(), 2);
+        assert_eq!(loggers[0].start_command, "~LH");
+        assert_eq!(loggers[0].stop_command, "~Lh");
+        assert_eq!(loggers[0].data_read_command, "~T");
+        assert_eq!(loggers[1].start_command, "~LJ");
+        assert_eq!(loggers[1].stop_command, "~Lj");
+        assert_eq!(loggers[1].data_read_command, "~T");
+
+        // Framed tooth payload: 0x00 status + two 4-byte BE tooth times + trailing zero padding
+        let tooth_payload = [
+            0x00, // SERIAL_RC_OK
+            0x00, 0x00, 0x04, 0x90, // 1168 us
+            0x00, 0x00, 0x09, 0x20, // 2336 us
+            0x00, 0x00, 0x00, 0x00, // empty padding
+        ];
+        let decoded_tooth = loggers[0]
+            .decode_framed_payload(&tooth_payload)
+            .expect("status 0x00 succeeds");
+        assert_eq!(decoded_tooth.len(), 2);
+        assert_eq!(decoded_tooth[0], vec![("toothTime".to_string(), 1168.0)]);
+        assert_eq!(decoded_tooth[1], vec![("toothTime".to_string(), 2336.0)]);
+
+        // Framed composite payload: 0x00 status + 5-byte records (4-byte BE refTime + 1-byte status)
+        let comp_payload = [
+            0x00, // SERIAL_RC_OK
+            0x00, 0x01, 0xED, 0x28, 0x19, // 126.248 ms, priLevel=1, trigger=1, sync=1
+            0x00, 0x01, 0xEE, 0xF4, 0x10, // 126.708 ms, priLevel=0, sync=1
+            0x00, 0x00, 0x00, 0x00, 0x00, // empty padding
+        ];
+        let decoded_comp = loggers[1]
+            .decode_framed_payload(&comp_payload)
+            .expect("status 0x00 succeeds");
+        assert_eq!(decoded_comp.len(), 2);
+        let first: std::collections::HashMap<_, _> = decoded_comp[0].iter().cloned().collect();
+        assert_eq!(first["priLevel"], 1.0);
+        assert_eq!(first["trigger"], 1.0);
+        assert_eq!(first["sync"], 1.0);
+        assert!((first["refTime"] - 126.248).abs() < 1e-6);
+
+        // Non-zero status byte surfaces the error code
+        assert_eq!(loggers[0].decode_framed_payload(&[0x90]), Err(0x90));
     }
 }

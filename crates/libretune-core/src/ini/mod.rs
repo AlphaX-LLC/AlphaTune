@@ -175,6 +175,9 @@ pub struct EcuDefinition {
     /// considered compatible even when the trailing build/version differs.
     pub signature_prefix: Option<String>,
 
+    /// Public 16-byte auth pepper extracted from `;@alphaGhost.authPepper = <32 hex>`
+    pub alphaghost_auth_pepper: Option<[u8; 16]>,
+
     /// Query command to retrieve signature
     pub query_command: String,
 
@@ -872,6 +875,7 @@ impl Default for EcuDefinition {
             ecu_type: EcuType::Unknown,
             signature: String::new(),
             signature_prefix: None,
+            alphaghost_auth_pepper: None,
             query_command: "Q".to_string(),
             version_info: String::new(),
             ini_spec_version: "3.64".to_string(),

@@ -29,6 +29,7 @@ tracing = { workspace = true }
 
 # CRC for protocol
 crc32fast = { workspace = true }
+sha2 = "0.10"
 
 # zstd for .ltlog sample blocks
 zstd = "0.13"
